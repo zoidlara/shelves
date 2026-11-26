@@ -218,6 +218,6 @@ export async function makeShareCard(item, ownerName) {
   const desc = (item.description || "").slice(0, 240) + ((item.description || "").length > 240 ? "…" : "");
   wrap(ctx, desc, W - 260).slice(0, 4).forEach((l, i) => ctx.fillText(l, W / 2, y + 20 + i * 40));
   ctx.font = "600 24px 'Cinzel', serif"; ctx.fillStyle = "#b08d57";
-  ctx.fillText(`EX LIBRIS · ${ownerName.toUpperCase()} SHELF`, W / 2, H - 92);
+  ctx.fillText(`EX LIBRIS · ${ownerName.toUpperCase()}`, W / 2, H - 92);
   return new Promise(res => c.toBlob(res, "image/png"));
 }

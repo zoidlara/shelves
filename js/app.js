@@ -6,14 +6,34 @@ import { esc, hash, paletteOf, seriesOf, coverHTML, sampleColor, emblemSVG, embl
 import { ICON, FLOURISH, SCONCE, windowSVG, vineSVG, SHARED_DEFS, fillBay } from "./art.js";
 import { THEMES, NEW_ROOMS, applyTheme, savedTheme, theme, currentThemeId } from "./themes.js";
 import * as stats from "./stats.js";
+import { t, tg, plural, setLang, isHr } from "./i18n.js";
 
 /* ═══════════════ constants ═══════════════ */
-const KINDS = {
-  book: { label: "Books", one: "book", done: "Read", want: "Want to read", add: "Add a book", ph: "e.g. Fourth Wing, The Hobbit…", url: "books", by: "by" },
-  film: { label: "Films", one: "film", done: "Seen", want: "Want to watch", add: "Add a film", ph: "e.g. Shrek, Howl's Moving Castle…", url: "films", by: "directed by" },
-  show: { label: "Shows", one: "show", done: "Watched", want: "Want to watch", add: "Add a show", ph: "e.g. Mr. Bean, Gilmore Girls…", url: "shows", by: "from" },
-  song: { label: "Songs", one: "song", done: "Loved", want: "To listen", add: "Add a song", ph: "e.g. Cardigan, Riptide…", url: "songs", by: "by" },
+const KINDS_EN = {
+  book: { label: "Books", one: "book", done: "Read", want: "Want to read", add: "Add a book", ph: "e.g. Fourth Wing, The Hobbit…", url: "books", by: "by", kicker: "Ex Libris" },
+  film: { label: "Films", one: "film", done: "Seen", want: "Want to watch", add: "Add a film", ph: "e.g. Shrek, Howl's Moving Castle…", url: "films", by: "directed by", kicker: "The Picture House of" },
+  show: { label: "Shows", one: "show", done: "Watched", want: "Want to watch", add: "Add a show", ph: "e.g. Mr. Bean, Gilmore Girls…", url: "shows", by: "from", kicker: "The Serial Room of" },
+  song: { label: "Songs", one: "song", done: "Loved", want: "To listen", add: "Add a song", ph: "e.g. Cardigan, Riptide…", url: "songs", by: "by", kicker: "The Music Room of" },
 };
+for (const K of Object.values(KINDS_EN)) Object.assign(K, {
+  first: `Your first ${K.one} is waiting to be shelved.`, wishes: `Wishes go here: the ${K.one}s you’d love to get&nbsp;to.`,
+  wishAdd: `Add to my ${K.want.toLowerCase()}`, count: n => `${n} ${n === 1 ? K.one : K.label.toLowerCase()}`,
+});
+const KINDS_HR = {
+  book: { label: "Knjige", one: "knjiga", forms: ["knjiga", "knjige", "knjiga"], done: "Pročitano", want: "Želim pročitati", add: "Dodaj knjigu", ph: "npr. Fourth Wing, Hobit…", url: "books", by: "", kicker: "Ex Libris",
+    first: "Tvoja prva knjiga čeka svoje mjesto na polici.", wishes: "Ovdje idu želje: knjige koje jedva čekaš pročitati." },
+  film: { label: "Filmovi", one: "film", forms: ["film", "filma", "filmova"], done: "Pogledano", want: "Želim pogledati", add: "Dodaj film", ph: "npr. Shrek, Legalno plavuša…", url: "films", by: "režija:", kicker: "Kino dvorana",
+    first: "Tvoj prvi film čeka svoje mjesto na polici.", wishes: "Ovdje idu želje: filmovi koje jedva čekaš pogledati." },
+  show: { label: "Serije", one: "serija", forms: ["serija", "serije", "serija"], done: "Odgledano", want: "Želim pogledati", add: "Dodaj seriju", ph: "npr. Mr. Bean, Gilmore Girls…", url: "shows", by: "", kicker: "Soba serija",
+    first: "Tvoja prva serija čeka svoje mjesto na polici.", wishes: "Ovdje idu želje: serije koje jedva čekaš pogledati." },
+  song: { label: "Pjesme", one: "pjesma", forms: ["pjesma", "pjesme", "pjesama"], done: "Omiljeno", want: "Za slušanje", add: "Dodaj pjesmu", ph: "npr. Cardigan, Riptide…", url: "songs", by: "izvodi:", kicker: "Glazbena soba",
+    first: "Tvoja prva pjesma čeka svoje mjesto na polici.", wishes: "Ovdje idu želje: pjesme koje želiš poslušati." },
+};
+for (const K of Object.values(KINDS_HR)) Object.assign(K, { wishAdd: `Dodaj na moj popis: ${K.want}`, count: n => `${n} ${plural(n, K.forms)}` });
+// KINDS is filled in place, so every render reads the current language.
+const KINDS = {};
+const fillKinds = () => { for (const k of Object.keys(KINDS_EN)) KINDS[k] = (isHr() ? KINDS_HR : KINDS_EN)[k]; };
+fillKinds();
 const URL_KIND = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [v.url, k]));
 const SOURCES = { "": "A book", ao3: "AO3 fic", wattpad: "Wattpad story", tumblr: "Tumblr fic", other: "Other story" };
 
@@ -28,14 +48,19 @@ function toast(msg, ms = 2600) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), ms);
 }
-const nameOf = p => (p ? p.display_name || (p.username === "me" ? "" : p.username) : "Someone");
+const nameOf = p => (p ? p.display_name || (p.username === "me" ? "" : p.username) : t("Someone"));
 const possessive = n => (!n ? "Your" : /s$/i.test(n) ? `${n}’` : `${n}’s`);
+// "Mirko's shelf" has no tidy Croatian form for every name, so Croatian says "polica: Mirko".
+const shelfOf = n => (isHr() ? (n ? `Polica: ${n}` : "Tvoja polica") : `${possessive(n)} shelf`);
+const onShelfOf = n => (isHr() ? (n ? `na polici: ${n}` : "na tvojoj polici") : `on ${possessive(n)} shelf`);
+const themeText = (th, f) => (isHr() && th.hr && th.hr[f]) || th[f];
 const profileById = id => state.profiles.find(p => p.id === id);
 function ago(ts) {
   const s = Math.max(0, (Date.now() - new Date(ts)) / 1000);
-  if (s < 60) return "just now";
-  const units = [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]];
-  for (const [u, n] of units) if (s >= n) { const v = Math.floor(s / n); return `${v} ${u}${v > 1 ? "s" : ""} ago`; }
+  if (s < 60) return t("just now");
+  const units = [["year", 31536000, ["godinu", "godine", "godina"]], ["month", 2592000, ["mjesec", "mjeseca", "mjeseci"]], ["week", 604800, ["tjedan", "tjedna", "tjedana"]],
+    ["day", 86400, ["dan", "dana", "dana"]], ["hour", 3600, ["sat", "sata", "sati"]], ["minute", 60, ["minutu", "minute", "minuta"]]];
+  for (const [u, n, hr] of units) if (s >= n) { const v = Math.floor(s / n); return isHr() ? `prije ${v} ${plural(v, hr)}` : `${v} ${u}${v > 1 ? "s" : ""} ago`; }
 }
 const myStars = it => (state.me && (it.ratings || []).find(r => r.user_id === state.me.id)) || null;
 const ownerStars = it => (it.ratings || []).find(r => r.user_id === it.owner) || null;
@@ -52,8 +77,11 @@ function colorOf(it) {
 }
 
 // The name on the door: set it in config.js, or leave it empty to use the room's own name.
-const hallName = () => HALL_NAME || theme().hallName || "Moonwood";
-function setBrand() { $("#brandName").textContent = hallName(); document.title = `${hallName()} · Shelves`; }
+const hallName = () => HALL_NAME || themeText(theme(), "hallName") || "Moonwood";
+function setBrand() {
+  $("#brandName").textContent = hallName(); document.title = `${hallName()} · ${t("Shelves")}`;
+  $(".brand").setAttribute("aria-label", t("Back to the Hall"));
+}
 
 /* ═══════════════ boot ═══════════════ */
 async function boot() {
@@ -88,7 +116,7 @@ async function boot() {
 async function refresh() {
   try {
     [state.profiles, state.items] = await Promise.all([db.listProfiles(), db.listAll()]);
-  } catch (e) { console.error(e); toast("The Hall’s doors are stuck. Check your connection and refresh."); }
+  } catch (e) { console.error(e); toast(t("The Hall’s doors are stuck. Check your connection and refresh.")); }
 }
 
 async function seedShelf() {
@@ -149,21 +177,24 @@ function route(force = false) {
 /* ═══════════════ top bar ═══════════════ */
 function renderTop() {
   const el = $("#topActions"); const parts = [];
-  if (state.route.page === "shelf") parts.push(`<a class="btn ghost small" href="#/">${ICON.door}<span class="lbl">The Hall</span></a>`);
+  if (state.route.page === "shelf") parts.push(`<a class="btn ghost small" href="#/">${ICON.door}<span class="lbl">${t("The Hall")}</span></a>`);
   if (db.mode === "cloud") {
     if (state.me) {
-      parts.push(`<button class="btn moss small" data-act="invite">${ICON.link}<span class="lbl">Invite a friend</span></button>`);
-      parts.push(`<a class="btn small" href="${shelfHref(state.me.username)}">${ICON.book}<span class="lbl">My shelf</span></a>`);
-      parts.push(`<button class="btn ghost small icon-btn" data-act="account" title="Signed in as ${esc(nameOf(state.me))}" aria-label="Account">${ICON.user}</button>`);
+      parts.push(`<button class="btn moss small" data-act="invite">${ICON.link}<span class="lbl">${t("Invite a friend")}</span></button>`);
+      parts.push(`<a class="btn small" href="${shelfHref(state.me.username)}">${ICON.book}<span class="lbl">${t("My shelf")}</span></a>`);
+      parts.push(`<button class="btn ghost small icon-btn" data-act="account" title="${esc(t("Signed in as {name}", { name: nameOf(state.me) }))}" aria-label="${t("Account")}">${ICON.user}</button>`);
     } else {
-      parts.push(`<button class="btn gold small" data-act="join">${ICON.plus}<span class="lbl">Make my bookcase</span></button>`);
-      parts.push(`<button class="btn ghost small" data-act="signin">Sign in</button>`);
+      parts.push(`<button class="btn gold small" data-act="join">${ICON.plus}<span class="lbl">${t("Make my bookcase")}</span></button>`);
+      parts.push(`<button class="btn ghost small" data-act="signin">${t("Sign in")}</button>`);
     }
   } else {
-    if (state.route.page !== "shelf") parts.push(`<a class="btn small" href="${shelfHref("me")}">${ICON.book}<span class="lbl">My shelf</span></a>`);
-    parts.push(`<button class="btn ghost small icon-btn" data-act="name" title="Your name on the shelf" aria-label="Your name">${ICON.user}</button>`);
+    if (state.route.page !== "shelf") parts.push(`<a class="btn small" href="${shelfHref("me")}">${ICON.book}<span class="lbl">${t("My shelf")}</span></a>`);
+    parts.push(`<button class="btn ghost small icon-btn" data-act="name" title="${t("Your name on the shelf")}" aria-label="${t("Your name")}">${ICON.user}</button>`);
   }
-  parts.push(`<button class="btn ghost small icon-btn" data-act="theme" title="Change the room" aria-label="Change the room">${ICON.brush}</button>`);
+  parts.push(`<button class="btn ghost small icon-btn" data-act="theme" title="${t("Change the room")}" aria-label="${t("Change the room")}">${ICON.brush}</button>`);
+  // Language switch: shows the language you can switch to.
+  const other = isHr() ? "en" : "hr";
+  parts.push(`<button class="btn ghost small lang-btn" data-act="lang" lang="${other}" title="${other === "hr" ? "Prebaci na hrvatski" : "Switch to English"}" aria-label="${other === "hr" ? "Prebaci na hrvatski" : "Switch to English"}">${other.toUpperCase()}</button>`);
   el.innerHTML = parts.join("");
 }
 document.addEventListener("click", e => {
@@ -175,7 +206,17 @@ document.addEventListener("click", e => {
   if (act === "account") openAccount();
   if (act === "name") openNameModal();
   if (act === "theme") openThemes();
+  if (act === "lang") switchLang(isHr() ? "en" : "hr");
 });
+
+function switchLang(l) {
+  setLang(l); fillKinds(); setBrand();
+  const open = $(".detail", modalRoot) && state.route.item;
+  closeModal(true);
+  route(true);
+  if (!open && state.route.page === "shelf") renderLibrary();
+  toast(l === "hr" ? "Jezik: hrvatski ✦" : "Language: English ✦");
+}
 
 /* ═══════════════ HALL ═══════════════ */
 function miniCase(p, isMe) {
@@ -186,13 +227,13 @@ function miniCase(p, isMe) {
     const c = colorOf(it).bg; const w = it.kind === "show" ? 12 : it.kind === "film" ? 7 : 7 + (hash(it.id) % 5);
     const h = it.kind === "book" ? 38 + (hash(it.title) % 14) : 48;
     return `<span class="mini-spine ${i === list.length - 1 && list.length < 16 ? "lean" : ""}" style="--c:${c};--w:${w}px;--h:${h}px"></span>`;
-  }).join("") : `<span class="mini-empty">waiting for stories…</span>`;
-  const counts = Object.keys(KINDS).map(k => [k, pick(k).length]).filter(([, n]) => n).map(([k, n]) => `${n} ${n === 1 ? KINDS[k].one : KINDS[k].label.toLowerCase()}`);
-  return `<a class="minicase ${isMe ? "me" : ""}" href="${shelfHref(p.username)}" aria-label="${esc(possessive(nameOf(p)))} shelf">
-    ${isMe ? `<span class="you-tag">You</span>` : ""}
+  }).join("") : `<span class="mini-empty">${t("waiting for stories…")}</span>`;
+  const counts = Object.keys(KINDS).map(k => [k, pick(k).length]).filter(([, n]) => n).map(([k, n]) => KINDS[k].count(n));
+  return `<a class="minicase ${isMe ? "me" : ""}" href="${shelfHref(p.username)}" aria-label="${esc(shelfOf(nameOf(p)))}">
+    ${isMe ? `<span class="you-tag">${t("You")}</span>` : ""}
     <div class="crown"></div>
     <div class="frame"><div class="mini-shelf">${spines(shelfA)}</div><div class="mini-shelf">${spines(shelfB)}</div></div>
-    <div class="nameplate">${esc(possessive(nameOf(p)))} Shelf<small>${counts.length ? esc(counts.slice(0, 2).join(" · ")) : "a fresh new bookcase"}</small></div>
+    <div class="nameplate">${isHr() ? esc(nameOf(p) || t("Your Shelf")) : esc(possessive(nameOf(p))) + " Shelf"}<small>${counts.length ? esc(counts.slice(0, 2).join(" · ")) : t("a fresh new bookcase")}</small></div>
   </a>`;
 }
 
@@ -200,16 +241,16 @@ function renderHall() {
   const meId = state.me && state.me.id;
   const ppl = [...state.profiles].sort((a, b) => (a.id === meId ? -1 : b.id === meId ? 1 : 0));
   let empty = "";
-  if (db.mode === "cloud" && state.me) empty = `<div class="alcove-empty"><strong>An empty alcove</strong>Send your link to a friend and their bookcase will appear right here.<button class="btn moss small" data-act="invite">${ICON.link} Invite a friend</button></div>`;
-  else if (db.mode === "cloud") empty = `<div class="alcove-empty"><strong>This alcove is free</strong>Claim it and fill a bookcase with your own stories.<button class="btn gold small" data-act="join">${ICON.plus} Make my bookcase</button></div>`;
-  else empty = `<div class="alcove-empty"><strong>Room for friends</strong>Once the Hall is opened to friends (see the README), their bookcases appear here.</div>`;
+  if (db.mode === "cloud" && state.me) empty = `<div class="alcove-empty"><strong>${t("An empty alcove")}</strong>${t("Send your link to a friend and their bookcase will appear right here.")}<button class="btn moss small" data-act="invite">${ICON.link} ${t("Invite a friend")}</button></div>`;
+  else if (db.mode === "cloud") empty = `<div class="alcove-empty"><strong>${t("This alcove is free")}</strong>${t("Claim it and fill a bookcase with your own stories.")}<button class="btn gold small" data-act="join">${ICON.plus} ${t("Make my bookcase")}</button></div>`;
+  else empty = `<div class="alcove-empty"><strong>${t("Room for friends")}</strong>${t("Once the Hall is opened to friends (see the README), their bookcases appear here.")}</div>`;
 
   view.innerHTML = `<section class="hall">
     <div class="hall-head">
-      <div class="kicker">${esc(theme().kicker)}</div>
+      <div class="kicker">${esc(themeText(theme(), "kicker"))}</div>
       <h1 class="hall-title">${esc(hallName())}</h1>
       ${FLOURISH}
-      <p class="hall-sub">${esc(theme().sub)}</p>
+      <p class="hall-sub">${esc(themeText(theme(), "sub"))}</p>
     </div>
     <div class="room">
       <div class="windows">${[0, 1, 2, 3, 4].map(i => windowSVG(i, currentThemeId()) + (i < 4 && theme().sconces ? SCONCE : "")).join("")}</div>
@@ -217,7 +258,7 @@ function renderHall() {
       <div class="runner"></div>
       <div class="alcoves">${ppl.map(p => miniCase(p, p.id === meId)).join("")}${empty}</div>
     </div>
-    ${db.mode === "local" ? `<p class="banner-note">Your shelf is saved in this browser for now. To share it and give friends their own bookcases in this Hall, follow the short steps in the README.</p>` : ""}
+    ${db.mode === "local" ? `<p class="banner-note">${t("Your shelf is saved in this browser for now. To share it and give friends their own bookcases in this Hall, follow the short steps in the README.")}</p>` : ""}
   </section>`;
 }
 
@@ -232,7 +273,7 @@ const isMine = owner => !!(state.me && owner && state.me.id === owner.id);
 function renderLibrary() {
   const owner = currentOwner();
   if (!owner) {
-    view.innerHTML = `<section class="library"><div class="lib-sign"><div class="sign-board"><div class="sign-kicker">Vacant</div><h1 class="sign-title">Nobody here yet</h1><div class="sign-sub">This bookcase hasn’t been built.</div></div></div><p style="text-align:center"><a class="btn" href="#/">${ICON.door} Back to the Hall</a></p></section>`;
+    view.innerHTML = `<section class="library"><div class="lib-sign"><div class="sign-board"><div class="sign-kicker">${t("Vacant")}</div><h1 class="sign-title">${t("Nobody here yet")}</h1><div class="sign-sub">${t("This bookcase hasn’t been built.")}</div></div></div><p style="text-align:center"><a class="btn" href="#/">${ICON.door} ${t("Back to the Hall")}</a></p></section>`;
     return;
   }
   const kind = state.route.kind; const K = KINDS[kind]; const mine = isMine(owner);
@@ -246,21 +287,21 @@ function renderLibrary() {
     <button class="btn small calc-corner" id="calcBtn">${ICON.calc}<span class="lbl">${kind === "book" ? (mine ? "Calculate my shelf" : "Calculate this shelf") : "Time spent"}</span></button>
     <div class="lib-sign">
       <div class="sign-board">
-        <div class="sign-kicker">${{ book: "Ex Libris", film: "The Picture House of", show: "The Serial Room of", song: "The Music Room of" }[kind]}</div>
-        <h1 class="sign-title">${esc(name || "Your Shelf")}</h1>
+        <div class="sign-kicker">${K.kicker}</div>
+        <h1 class="sign-title">${esc(name || t("Your Shelf"))}</h1>
         ${FLOURISH}
-        <div class="sign-sub">${mine ? "Every story you finish earns its place here." : "You are visiting. Leave a rating on anything you have read or watched too."}</div>
+        <div class="sign-sub">${mine ? t("Every story you finish earns its place here.") : t("You are visiting. Leave a rating on anything you have read or watched too.")}</div>
       </div>
     </div>
-    <nav class="tabs" aria-label="Shelves">${tabs}</nav>
+    <nav class="tabs" aria-label="${t("Shelves")}">${tabs}</nav>
     <div class="toolbar">
-      <label class="search-wrap">${ICON.search}<span class="sr-only">Find on this shelf</span>
-        <input id="themeSearch" class="field" type="search" placeholder="Pull from the shelf: dragons, magic school, funny…" value="${esc(state.filter.q)}" autocomplete="off"></label>
-      <select id="sortSel" class="field" aria-label="Arrange by">
-        ${[["shelf", "By genre"], ["placed", "As placed"], ["title", "By title"], ["creator", kind === "book" ? "By author" : "By creator"], ["rating", "By rating"], ["year", "By year"], ["colour", "By colour (rainbow!)"]].map(([v, l]) => `<option value="${v}" ${state.filter.sort === v ? "selected" : ""}>${l}</option>`).join("")}
+      <label class="search-wrap">${ICON.search}<span class="sr-only">${t("Find on this shelf")}</span>
+        <input id="themeSearch" class="field" type="search" placeholder="${t("Pull from the shelf: dragons, magic school, funny…")}" value="${esc(state.filter.q)}" autocomplete="off"></label>
+      <select id="sortSel" class="field" aria-label="${t("Arrange by")}">
+        ${[["shelf", "By genre"], ["placed", "As placed"], ["title", "By title"], ["creator", kind === "book" ? "By author" : "By creator"], ["rating", "By rating"], ["year", "By year"], ["colour", "By colour (rainbow!)"]].map(([v, l]) => `<option value="${v}" ${state.filter.sort === v ? "selected" : ""}>${t(l)}</option>`).join("")}
       </select>
       ${mine ? `<button class="btn gold" id="addBtn">${ICON.quill} ${K.add}</button>` : ""}
-      <button class="btn moss" id="suggestBtn">${ICON.wand} Find me something</button>
+      <button class="btn moss" id="suggestBtn">${ICON.wand} ${t("Find me something")}</button>
     </div>
     <div id="finds"></div>
     <div class="chips" id="genreChips"></div>
@@ -280,7 +321,7 @@ function renderGenreChips(items) {
   items.forEach(i => (i.genres || []).forEach(g => (counts[g] = (counts[g] || 0) + 1)));
   const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 14);
   const el = $("#genreChips"); if (!el) return;
-  el.innerHTML = top.length > 1 ? top.map(([g, n]) => `<button class="chip" aria-pressed="${state.filter.genre === g}" data-genre="${esc(g)}">${esc(g)} <span style="opacity:.6">${n}</span></button>`).join("") : "";
+  el.innerHTML = top.length > 1 ? top.map(([g, n]) => `<button class="chip" aria-pressed="${state.filter.genre === g}" data-genre="${esc(g)}">${esc(tg(g))} <span style="opacity:.6">${n}</span></button>`).join("") : "";
   $$(".chip", el).forEach(b => b.addEventListener("click", () => { state.filter.genre = state.filter.genre === b.dataset.genre ? null : b.dataset.genre; renderShelves(); }));
 }
 
@@ -345,7 +386,7 @@ function withGenreMarkers(list) {
   return order.flatMap(([genre, its]) => [{ marker: true, id: "gm-" + genre, genre, count: its.length }, ...its]);
 }
 function markerHTML(m, i) {
-  return `<div class="g-mark" style="--i:${i}" title="${esc(m.genre)}: ${m.count}"><em>${m.count}</em><span>${esc(m.genre)}</span></div>`;
+  return `<div class="g-mark" style="--i:${i}" title="${esc(tg(m.genre))}: ${m.count}"><em>${m.count}</em><span>${esc(tg(m.genre))}</span></div>`;
 }
 
 function dims(it) {
@@ -408,7 +449,7 @@ function volHTML(it, i, lean) {
       <span class="face back-face"></span>
       <span class="face top-face"></span>
     </span>
-    ${others ? `<span class="friend-dot" title="Friends rated or commented on this"></span>` : ""}
+    ${others ? `<span class="friend-dot" title="${t("Friends rated or commented on this")}"></span>` : ""}
   </button>`;
 }
 
@@ -475,8 +516,8 @@ function renderShelves(animate = false) {
     const label = `<div class="shelf-mark"><i class="sprig"></i><span>${labelText}</span><b class="star"></b><em>${raw.length}</em><i class="sprig r"></i></div>`;
     if (!raw.length) {
       const msg = status === "done"
-        ? (mine ? `Your first ${K.one} is waiting to be shelved.<br><button class="btn gold small" data-add="${status}">${ICON.quill} ${K.add}</button>` : `Nothing here yet.`)
-        : (mine ? `Wishes go here: the ${K.one}s you’d love to get&nbsp;to.<br><button class="btn small" data-add="${status}">${ICON.plus} Add a wish</button>` : `No wishes yet.`);
+        ? (mine ? `${K.first}<br><button class="btn gold small" data-add="${status}">${ICON.quill} ${K.add}</button>` : t("Nothing here yet."))
+        : (mine ? `${K.wishes}<br><button class="btn small" data-add="${status}">${ICON.plus} ${t("Add a wish")}</button>` : t("No wishes yet."));
       const mid = Math.floor(n / 2);
       const bays = Array.from({ length: n }, (_, k) => k === mid
         ? bayHTML(k, `<div class="shelf-note">${msg}</div>`, "note-bay")
@@ -587,8 +628,8 @@ function applyThemeSearch() {
   const ids = new Set(hits.map(h => h.id));
   vols.forEach(v => { v.classList.toggle("pulled", ids.has(v.dataset.id)); v.classList.toggle("dim", !ids.has(v.dataset.id)); });
   finds.innerHTML = hits.length
-    ? `<p class="finds-head">${hits.length} ${hits.length === 1 ? "story answers" : "stories answer"} to “${esc(q)}”</p><div class="finds">${hits.slice(0, 20).map(it => `<button class="find-card" data-id="${it.id}">${coverHTML(it)}<div><b>${esc(it.title)}</b><span>${esc(KINDS[it.kind].one)} · ${esc(it.status === "done" ? KINDS[it.kind].done : KINDS[it.kind].want)}</span></div></button>`).join("")}</div>`
-    : `<p class="finds-head">Nothing on this shelf whispers “${esc(q)}” yet. Try another word, or <button class="more-link" style="color:var(--gold-hi)" id="findOnline">find something new about it</button>.</p>`;
+    ? `<p class="finds-head">${isHr() ? `Na „${esc(q)}” se odaziva ${hits.length} ${plural(hits.length, ["priča", "priče", "priča"])}` : `${hits.length} ${hits.length === 1 ? "story answers" : "stories answer"} to “${esc(q)}”`}</p><div class="finds">${hits.slice(0, 20).map(it => `<button class="find-card" data-id="${it.id}">${coverHTML(it)}<div><b>${esc(it.title)}</b><span>${esc(KINDS[it.kind].one)} · ${esc(it.status === "done" ? KINDS[it.kind].done : KINDS[it.kind].want)}</span></div></button>`).join("")}</div>`
+    : `<p class="finds-head">${t("Nothing on this shelf whispers “{q}” yet. Try another word, or", { q: esc(q) })} <button class="more-link" style="color:var(--gold-hi)" id="findOnline">${t("find something new about it")}</button>.</p>`;
   $$(".find-card", finds).forEach(b => b.addEventListener("click", () => openDetail(state.items.find(i => i.id === b.dataset.id))));
   const fo = $("#findOnline"); if (fo) fo.addEventListener("click", () => openSuggest(state.route.kind, q));
   const first = $(".vol.pulled"); if (first && hits.length) first.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
@@ -600,7 +641,7 @@ function openModal(html, { wide = false, wax = null, onClose } = {}) {
   const wrap = document.createElement("div");
   wrap.className = "modal-backdrop";
   wrap.innerHTML = `<div class="parchment ${wide ? "wide" : ""} ${wax ? "has-wax" : ""}" role="dialog" aria-modal="true">
-    ${wax ? `<div class="wax">${wax}</div>` : ""}<button class="close-x" aria-label="Close">×</button><div class="m-body">${html}</div></div>`;
+    ${wax ? `<div class="wax">${wax}</div>` : ""}<button class="close-x" aria-label="${t("Close")}">×</button><div class="m-body">${html}</div></div>`;
   modalRoot.appendChild(wrap);
   const close = () => closeModal();
   wrap.addEventListener("mousedown", e => { if (e.target === wrap) close(); });
@@ -642,7 +683,7 @@ function openDetail(it) {
   const avg = avgStars(it);
   const canRate = !!state.me;
   const extra = it.extra || {};
-  const facts = [extra.series, extra.pages ? `${extra.pages} pages` : "", extra.minutes ? `${extra.minutes} min` : "", it.source && SOURCES[it.source] ? SOURCES[it.source] : ""].filter(Boolean);
+  const facts = [extra.series, extra.pages ? t("{n} pages", { n: extra.pages }) : "", extra.minutes ? `${extra.minutes} min` : "", it.source && SOURCES[it.source] ? t(SOURCES[it.source]) : ""].filter(Boolean);
   const html = `<div class="detail">
     <div class="book3d-stage">
       <div class="book3d k-${it.kind}" style="--c:${c.bg}">
@@ -651,34 +692,35 @@ function openDetail(it) {
       <div class="book3d-shadow"></div>
     </div>
     <div>
-      <div class="d-kicker">${esc(K.one)} · ${esc(it.status === "done" ? K.done : K.want)} · ${mine ? "your shelf" : `on ${esc(possessive(nameOf(owner)))} shelf`}</div>
+      <div class="d-kicker">${esc(K.one)} · ${esc(it.status === "done" ? K.done : K.want)} · ${mine ? t("your shelf") : esc(onShelfOf(nameOf(owner)))}</div>
       <h2 class="d-title">${esc(it.title)}</h2>
-      <div class="d-by">${it.creator ? `${K.by} ${esc(it.creator)}` : ""}${it.year ? ` · ${esc(it.year)}` : ""}</div>
+      <div class="d-by">${it.creator ? `${K.by ? K.by + " " : ""}${esc(it.creator)}` : ""}${it.year ? ` · ${esc(it.year)}` : ""}</div>
       ${facts.length ? `<div class="hint" style="margin-top:4px">${esc(facts.join(" · "))}</div>` : ""}
-      ${(it.genres || []).length ? `<div class="row" style="margin-top:10px;gap:6px">${it.genres.map(g => `<span class="chip">${esc(g)}</span>`).join("")}</div>` : ""}
-      ${it.description ? `<p class="d-desc clamp" id="dDesc">${esc(it.description)}</p>${it.description.length > 420 ? `<button class="more-link" id="moreDesc">Read the whole blurb</button>` : ""}` : `<p class="d-desc hint">No description was found${mine ? ". You can write one with Edit." : "."}</p>`}
-      ${it.link ? `<p><a href="${esc(it.link)}" target="_blank" rel="noopener">Open the story ↗</a></p>` : ""}
+      ${(it.genres || []).length ? `<div class="row" style="margin-top:10px;gap:6px">${it.genres.map(g => `<span class="chip">${esc(tg(g))}</span>`).join("")}</div>` : ""}
+      ${it.description ? `<p class="d-desc clamp" id="dDesc">${esc(it.description)}</p>${it.description.length > 420 ? `<button class="more-link" id="moreDesc">${t("Read the whole blurb")}</button>` : ""}` : `<p class="d-desc hint">${t("No description was found")}${mine ? t(". You can write one with Edit.") : "."}</p>`}
+      ${it.link ? `<p><a href="${esc(it.link)}" target="_blank" rel="noopener">${t("Open the story ↗")}</a></p>` : ""}
+      ${it.kind === "book" && !FIC_SOURCES.includes(it.source) ? readLinksHTML(it) : ""}
       <div class="divider"></div>
-      ${canRate ? `<span class="label">${mine ? "Your rating" : it.kind === "book" ? "Read it too? Your rating" : "Seen it too? Your rating"}</span>
-        <div class="stars" id="myStars" role="radiogroup" aria-label="Your rating">${[1, 2, 3, 4, 5].map(n => `<button role="radio" aria-checked="${mineR && mineR.stars === n}" aria-label="${n} star${n > 1 ? "s" : ""}" data-n="${n}" class="${mineR && mineR.stars >= n ? "on" : ""}">★</button>`).join("")}</div>
-        <textarea class="field" id="myNote" rows="2" style="min-height:60px;margin-top:8px" placeholder="A little note: favourite moment, who you’d lend it to…">${esc(mineR ? mineR.note || "" : "")}</textarea>`
-      : `<p class="hint">${db.mode === "cloud" ? `<button class="more-link" data-act="join">Make your own bookcase</button> to leave a rating.` : ""}</p>`}
-      ${others.length ? `<span class="label">What everyone thought ${avg ? `<span class="avg">· ${avg.toFixed(1)} ★ average</span>` : ""}</span>
+      ${canRate ? `<span class="label">${t(mine ? "Your rating" : it.kind === "book" ? "Read it too? Your rating" : "Seen it too? Your rating")}</span>
+        <div class="stars" id="myStars" role="radiogroup" aria-label="${t("Your rating")}">${[1, 2, 3, 4, 5].map(n => `<button role="radio" aria-checked="${mineR && mineR.stars === n}" aria-label="${isHr() ? `${n} ${plural(n, ["zvjezdica", "zvjezdice", "zvjezdica"])}` : `${n} star${n > 1 ? "s" : ""}`}" data-n="${n}" class="${mineR && mineR.stars >= n ? "on" : ""}">★</button>`).join("")}</div>
+        <textarea class="field" id="myNote" rows="2" style="min-height:60px;margin-top:8px" placeholder="${t("A little note: favourite moment, who you’d lend it to…")}">${esc(mineR ? mineR.note || "" : "")}</textarea>`
+      : `<p class="hint">${db.mode === "cloud" ? `<button class="more-link" data-act="join">${t("Make your own bookcase")}</button>${t(" to leave a rating.")}` : ""}</p>`}
+      ${others.length ? `<span class="label">${t("What everyone thought")} ${avg ? `<span class="avg">· ${isHr() ? avg.toFixed(1).replace(".", ",") : avg.toFixed(1)} ★ ${t("average")}</span>` : ""}</span>
         <ul class="ratings-list">${others.map(r => `<li><span class="who">${esc(r.user_id === it.owner ? nameOf(owner) : r.name)}</span><span class="stars readonly">${"★".repeat(r.stars)}${"☆".repeat(5 - r.stars)}</span>${r.note ? `<span class="note">“${esc(r.note)}”</span>` : ""}</li>`).join("")}</ul>` : ""}
       <div class="divider"></div>
-      <span class="label">Comments <span class="avg" id="cCount"></span></span>
+      <span class="label">${t("Comments")} <span class="avg" id="cCount"></span></span>
       <ul class="comments" id="cList"></ul>
-      ${!db.commentsReady ? `<p class="hint">Comments are almost ready: the Hall’s keeper still has to open them in the database.</p>`
-        : state.me ? `<div class="c-form"><textarea class="field" id="cBody" rows="2" maxlength="2000" placeholder="Say something about it. Everyone in the Hall can read this."></textarea><button class="btn gold small" id="cPost">${ICON.quill} Post</button></div>`
-        : db.mode === "cloud" ? `<p class="hint"><button class="more-link" data-act="join">Make your own bookcase</button> to join the conversation.</p>` : ""}
+      ${!db.commentsReady ? `<p class="hint">${t("Comments are almost ready: the Hall’s keeper still has to open them in the database.")}</p>`
+        : state.me ? `<div class="c-form"><textarea class="field" id="cBody" rows="2" maxlength="2000" placeholder="${t("Say something about it. Everyone in the Hall can read this.")}"></textarea><button class="btn gold small" id="cPost">${ICON.quill} ${t("Post")}</button></div>`
+        : db.mode === "cloud" ? `<p class="hint"><button class="more-link" data-act="join">${t("Make your own bookcase")}</button>${t(" to join the conversation.")}</p>` : ""}
       <div class="divider"></div>
       <div class="row">
-        ${mine ? `<button class="btn small" id="moveBtn">${ICON.move} Move to ${esc(it.status === "done" ? K.want : K.done)}</button>
-                  <button class="btn small" id="editBtn">${ICON.edit} Edit</button>` : ""}
-        ${!mine && state.me ? `<button class="btn small" id="wishBtn">${ICON.heart} Add to my ${esc(K.want.toLowerCase())}</button>` : ""}
-        <button class="btn gold small" id="cardBtn">${ICON.share} Share card</button>
-        <button class="btn small" id="linkBtn">${ICON.link} Copy link</button>
-        ${mine ? `<button class="btn danger small" id="delBtn">${ICON.trash} Remove</button>` : ""}
+        ${mine ? `<button class="btn small" id="moveBtn">${ICON.move} ${isHr() ? "Premjesti u: " : "Move to "}${esc(it.status === "done" ? K.want : K.done)}</button>
+                  <button class="btn small" id="editBtn">${ICON.edit} ${t("Edit")}</button>` : ""}
+        ${!mine && state.me ? `<button class="btn small" id="wishBtn">${ICON.heart} ${esc(K.wishAdd)}</button>` : ""}
+        <button class="btn gold small" id="cardBtn">${ICON.share} ${t("Share card")}</button>
+        <button class="btn small" id="linkBtn">${ICON.link} ${t("Copy link")}</button>
+        ${mine ? `<button class="btn danger small" id="delBtn">${ICON.trash} ${t("Remove")}</button>` : ""}
       </div>
     </div>
   </div>`;
@@ -699,12 +741,12 @@ function openDetail(it) {
       ? list.map(c => {
           const p = profileById(c.user_id);
           const canDel = state.me && c.user_id === state.me.id;
-          return `<li><div class="c-head"><span class="who">${esc(p ? nameOf(p) || "You" : c.name)}</span><span class="when">${esc(ago(c.created_at))}</span>${canDel ? `<button class="c-del" data-id="${c.id}" aria-label="Delete this comment" title="Delete">×</button>` : ""}</div><p class="c-body">${esc(c.body)}</p></li>`;
+          return `<li><div class="c-head"><span class="who">${esc(p ? nameOf(p) || t("You") : c.name)}</span><span class="when">${esc(ago(c.created_at))}</span>${canDel ? `<button class="c-del" data-id="${c.id}" aria-label="${t("Delete this comment")}" title="${t("Delete")}">×</button>` : ""}</div><p class="c-body">${esc(c.body)}</p></li>`;
         }).join("")
-      : db.commentsReady ? `<li class="c-empty">No comments yet. Start the conversation.</li>` : "";
+      : db.commentsReady ? `<li class="c-empty">${t("No comments yet. Start the conversation.")}</li>` : "";
     $$(".c-del", w).forEach(b => b.addEventListener("click", async () => {
-      if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Delete?"; return; }
-      try { await db.deleteComment(b.dataset.id); await refresh(); paintComments(); } catch (e) { console.error(e); toast("Couldn’t delete that. Try again?"); }
+      if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = t("Delete?"); return; }
+      try { await db.deleteComment(b.dataset.id); await refresh(); paintComments(); } catch (e) { console.error(e); toast(t("Couldn’t delete that. Try again?")); }
     }));
   };
   paintComments();
@@ -713,8 +755,8 @@ function openDetail(it) {
     const send = async () => {
       const ta = $("#cBody", w); const body = ta.value.trim(); if (!body) return;
       post.disabled = true;
-      try { await db.addComment(it.id, body); ta.value = ""; await refresh(); paintComments(); toast("Comment posted ✦"); if (state.route.page === "shelf") softRerender(); }
-      catch (e) { console.error(e); toast("The ink smudged: " + (e.message || "try again")); }
+      try { await db.addComment(it.id, body); ta.value = ""; await refresh(); paintComments(); toast(t("Comment posted ✦")); if (state.route.page === "shelf") softRerender(); }
+      catch (e) { console.error(e); toast(t("The ink smudged: ") + (e.message || t("try again"))); }
       post.disabled = false;
     };
     post.addEventListener("click", send);
@@ -734,46 +776,46 @@ function openDetail(it) {
       const n = +b.dataset.n; current = current === n ? 0 : n;
       $$("#myStars button", w).forEach(x => { x.classList.toggle("on", +x.dataset.n <= current); x.setAttribute("aria-checked", +x.dataset.n === current); });
       const r = b.getBoundingClientRect(); if (current) sparkleAt(r.left + r.width / 2, r.top + r.height / 2, 10);
-      await save(current); toast(current ? `${"★".repeat(current)} saved` : "Rating cleared");
+      await save(current); toast(current ? t("{stars} saved", { stars: "★".repeat(current) }) : t("Rating cleared"));
       if (state.route.page === "shelf") renderShelves();
     }));
-    $("#myNote", w).addEventListener("change", async () => { if (!current) { toast("Pick some stars first, then your note is saved with them"); return; } await save(current); toast("Note tucked in ✦"); });
+    $("#myNote", w).addEventListener("change", async () => { if (!current) { toast(t("Pick some stars first, then your note is saved with them")); return; } await save(current); toast(t("Note tucked in ✦")); });
   }
   const mv = $("#moveBtn", w);
   if (mv) mv.addEventListener("click", async () => {
     const status = it.status === "done" ? "want" : "done";
     await db.updateItem(it.id, { status }); await refresh(); closeModal(); renderShelves();
-    toast(`Moved to ${status === "done" ? K.done : K.want}`);
+    toast(`${isHr() ? "Premješteno u: " : "Moved to "}${status === "done" ? K.done : K.want}`);
     const el = $(`.vol[data-id="${it.id}"]`); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); const r = el.getBoundingClientRect(); setTimeout(() => sparkleAt(r.left + r.width / 2, r.top + 40), 400); }
   });
   const ed = $("#editBtn", w); if (ed) ed.addEventListener("click", () => openConfirm({ ...it }, { editing: true }));
   const wish = $("#wishBtn", w);
   if (wish) wish.addEventListener("click", () => {
     const copy = { kind: it.kind, status: "want", title: it.title, creator: it.creator, year: it.year, description: it.description, cover: it.cover, genres: it.genres, link: it.link, source: it.source, extra: { ...(it.extra || {}), color: undefined, from: nameOf(owner) } };
-    openConfirm(copy, { note: `Found on ${possessive(nameOf(owner))} shelf` });
+    openConfirm(copy, { note: isHr() ? `Pronađeno ${onShelfOf(nameOf(owner))}` : `Found on ${possessive(nameOf(owner))} shelf` });
   });
   $("#cardBtn", w).addEventListener("click", async e => {
-    const btn = e.currentTarget; btn.disabled = true; btn.textContent = "Painting the card…";
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = t("Painting the card…");
     try {
-      const blob = await makeShareCard({ ...it, myStars: (ownerStars(it) || {}).stars || 0 }, possessive(nameOf(owner)));
+      const blob = await makeShareCard({ ...it, myStars: (ownerStars(it) || {}).stars || 0 }, shelfOf(nameOf(owner)));
       const file = new File([blob], `${it.title.replace(/[^\w]+/g, "-").toLowerCase()}.png`, { type: "image/png" });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file], title: it.title, text: `${it.title}: ${itemLink(it)}` }).catch(() => {});
       } else {
         const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-        toast("Card saved to your downloads ✦");
+        toast(t("Card saved to your downloads ✦"));
       }
-    } catch (err) { console.error(err); toast("The card smudged. Try again?"); }
-    btn.disabled = false; btn.innerHTML = `${ICON.share} Share card`;
+    } catch (err) { console.error(err); toast(t("The card smudged. Try again?")); }
+    btn.disabled = false; btn.innerHTML = `${ICON.share} ${t("Share card")}`;
   });
   $("#linkBtn", w).addEventListener("click", async () => {
     const url = itemLink(it);
-    try { await navigator.clipboard.writeText(url); toast("Link copied. Send it to a friend ✦"); } catch { prompt("Copy this link:", url); }
+    try { await navigator.clipboard.writeText(url); toast(t("Link copied. Send it to a friend ✦")); } catch { prompt(t("Copy this link:"), url); }
   });
   const del = $("#delBtn", w);
   if (del) del.addEventListener("click", async () => {
-    if (!del.dataset.sure) { del.dataset.sure = "1"; del.innerHTML = `${ICON.trash} Really remove?`; return; }
-    await db.deleteItem(it.id); await refresh(); closeModal(); renderShelves(); toast(`“${it.title}” was returned to the wild`);
+    if (!del.dataset.sure) { del.dataset.sure = "1"; del.innerHTML = `${ICON.trash} ${t("Really remove?")}`; return; }
+    await db.deleteItem(it.id); await refresh(); closeModal(); renderShelves(); toast(t("“{title}” was returned to the wild", { title: it.title }));
   });
 }
 
@@ -830,21 +872,34 @@ function openCalc(owner, kind) {
   });
 }
 
+// Free, legal places to read or borrow a book.
+function readLinksHTML(it) {
+  const q = encodeURIComponent([it.title, (it.creator || "").split(",")[0]].filter(Boolean).join(" "));
+  const links = [
+    [t("Borrow on Open Library"), `https://openlibrary.org/search?q=${q}&mode=ebooks&has_fulltext=true`],
+    [t("Project Gutenberg (classics)"), `https://www.gutenberg.org/ebooks/search/?query=${q}`],
+    [t("Google Books preview"), `https://www.google.com/search?tbm=bks&q=${q}`],
+  ];
+  return `<div class="read-links"><span class="label">${t("Where to read it")}</span>
+    <p class="hint" style="margin:0 0 6px">${t("Free & legal: borrow e-books from Open Library, classics from Project Gutenberg, or preview on Google Books.")}</p>
+    <div class="row" style="gap:6px">${links.map(([l, u]) => `<a class="btn small" href="${u}" target="_blank" rel="noopener">${esc(l)} ↗</a>`).join("")}</div></div>`;
+}
+
 /* ═══════════════ ADD: the scribe's desk ═══════════════ */
 function openAdd(kind = "book", opts = {}) {
   let status = opts.status || "done";
-  const html = `<h2>The Scribe’s Desk</h2>
-    <p class="lead">Write a title and I’ll find its author, story and cover. If there’s no cover, I’ll bind a handmade one.</p>
+  const html = `<h2>${t("The Scribe’s Desk")}</h2>
+    <p class="lead">${t("Write a title and I’ll find its author, story and cover. If there’s no cover, I’ll bind a handmade one.")}</p>
     <div class="row" style="justify-content:space-between">
-      <div class="seg" id="kindSeg" role="group" aria-label="What kind">${Object.entries(KINDS).map(([k, v]) => `<button data-k="${k}" aria-pressed="${k === kind}">${v.one}</button>`).join("")}</div>
-      <div class="seg" id="statusSeg" role="group" aria-label="Which shelf"><button data-s="done"></button><button data-s="want"></button></div>
+      <div class="seg" id="kindSeg" role="group" aria-label="${t("What kind")}">${Object.entries(KINDS).map(([k, v]) => `<button data-k="${k}" aria-pressed="${k === kind}">${v.one}</button>`).join("")}</div>
+      <div class="seg" id="statusSeg" role="group" aria-label="${t("Which shelf")}"><button data-s="done"></button><button data-s="want"></button></div>
     </div>
     <form id="qForm" class="row" style="margin-top:14px;flex-wrap:nowrap">
       <input id="q" class="field" placeholder="${esc(KINDS[kind].ph)}" autocomplete="off" required>
-      <button class="btn gold" type="submit">${ICON.search} Find</button>
+      <button class="btn gold" type="submit">${ICON.search} ${t("Find")}</button>
     </form>
     <div id="results"></div>
-    <p class="hint" style="margin-top:16px">Can’t find it, or it’s a fic? <button class="more-link" id="manual">Write it in by hand</button> (AO3, Wattpad, Tumblr and anything else).</p>`;
+    <p class="hint" style="margin-top:16px">${t("Can’t find it, or it’s a fic?")} <button class="more-link" id="manual">${t("Write it in by hand")}</button> ${t("(AO3, Wattpad, Tumblr and anything else).")}</p>`;
   const w = openModal(html, { wide: true, wax: ICON.quill });
   const paintStatus = () => $$("#statusSeg button", w).forEach(b => { b.textContent = b.dataset.s === "done" ? KINDS[kind].done : KINDS[kind].want; b.setAttribute("aria-pressed", b.dataset.s === status); });
   paintStatus();
@@ -855,11 +910,11 @@ function openAdd(kind = "book", opts = {}) {
     e.preventDefault();
     const q = $("#q", w).value.trim(); if (!q) return;
     const res = $("#results", w);
-    res.innerHTML = `<div class="loading">${ICON.quill.replace("<svg", '<svg class="quill-spin"')} Searching the archives…</div>`;
+    res.innerHTML = `<div class="loading">${ICON.quill.replace("<svg", '<svg class="quill-spin"')} ${t("Searching the archives…")}</div>`;
     let list = [];
     try { list = await lookup.search(kind, q); } catch (err) { console.warn(err); }
     if (!list.length) {
-      res.innerHTML = `<div class="loading" style="flex-direction:column">Nothing turned up for “${esc(q)}”.<button class="btn small" id="manual2">${ICON.quill} Bind a handmade copy instead</button></div>`;
+      res.innerHTML = `<div class="loading" style="flex-direction:column">${t("Nothing turned up for “{q}”.", { q: esc(q) })}<button class="btn small" id="manual2">${ICON.quill} ${t("Bind a handmade copy instead")}</button></div>`;
       $("#manual2", w).addEventListener("click", () => openConfirm({ kind, status, title: q, creator: "", year: "", description: "", cover: "", genres: [], extra: {} }, { manual: true }));
       return;
     }
@@ -873,40 +928,40 @@ async function openConfirm(item, opts = {}) {
   const editing = !!opts.editing; const manual = !!opts.manual;
   let genres = [...(item.genres || [])];
   let stars = editing ? ((myStars(item) || {}).stars || 0) : 0;
-  const html = `<h2>${editing ? "Mend the binding" : manual ? "Bind a handmade copy" : "Ready for the shelf?"}</h2>
-    <p class="lead">${opts.note ? esc(opts.note) + ". " : ""}${editing ? "Change anything you like." : "Check the details, fix anything, then place it on your shelf."}</p>
+  const html = `<h2>${t(editing ? "Mend the binding" : manual ? "Bind a handmade copy" : "Ready for the shelf?")}</h2>
+    <p class="lead">${opts.note ? esc(opts.note) + ". " : ""}${t(editing ? "Change anything you like." : "Check the details, fix anything, then place it on your shelf.")}</p>
     <div class="detail">
       <div class="book3d-stage"><div class="book3d k-${item.kind}" id="pvBook" style="--c:${colorOf(item).bg}"><div class="b-front" id="pvCover">${coverHTML(item)}</div><div class="b-spine"></div><div class="b-pages"></div><div class="b-back"></div></div><div class="book3d-shadow"></div></div>
       <form id="cForm">
-        <label class="label" for="fTitle">Title</label><input id="fTitle" class="field" value="${esc(item.title)}" required>
+        <label class="label" for="fTitle">${t("Title")}</label><input id="fTitle" class="field" value="${esc(item.title)}" required>
         <div class="row" style="flex-wrap:nowrap">
-          <div style="flex:2"><label class="label" for="fCreator">${item.kind === "book" ? "Author" : item.kind === "film" ? "Director" : item.kind === "show" ? "Network / creator" : "Artist"}</label><input id="fCreator" class="field" value="${esc(item.creator)}"></div>
-          <div style="flex:1"><label class="label" for="fYear">Year</label><input id="fYear" class="field" value="${esc(item.year)}" inputmode="numeric"></div>
+          <div style="flex:2"><label class="label" for="fCreator">${t(item.kind === "book" ? "Author" : item.kind === "film" ? "Director" : item.kind === "show" ? "Network / creator" : "Artist")}</label><input id="fCreator" class="field" value="${esc(item.creator)}"></div>
+          <div style="flex:1"><label class="label" for="fYear">${t("Year")}</label><input id="fYear" class="field" value="${esc(item.year)}" inputmode="numeric"></div>
         </div>
         ${manual || item.source || item.link ? `<div class="row" style="flex-wrap:nowrap">
-          <div style="flex:1"><label class="label" for="fSource">Where it lives</label><select id="fSource" class="field" style="width:100%">${Object.entries(SOURCES).map(([v, l]) => `<option value="${v}" ${(item.source || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-          <div style="flex:2"><label class="label" for="fLink">Link (optional)</label><input id="fLink" class="field" value="${esc(item.link || "")}" placeholder="https://archiveofourown.org/works/…"></div></div>` : ""}
-        <label class="label">Genres & themes</label>
+          <div style="flex:1"><label class="label" for="fSource">${t("Where it lives")}</label><select id="fSource" class="field" style="width:100%">${Object.entries(SOURCES).map(([v, l]) => `<option value="${v}" ${(item.source || "") === v ? "selected" : ""}>${t(l)}</option>`).join("")}</select></div>
+          <div style="flex:2"><label class="label" for="fLink">${t("Link (optional)")}</label><input id="fLink" class="field" value="${esc(item.link || "")}" placeholder="https://archiveofourown.org/works/…"></div></div>` : ""}
+        <label class="label">${t("Genres & themes")}</label>
         <div class="row" id="gChips" style="gap:6px"></div>
-        <input id="fGenre" class="field" style="margin-top:8px" placeholder="Add a genre or theme and press Enter (e.g. enemies to lovers)">
+        <input id="fGenre" class="field" style="margin-top:8px" placeholder="${t("Add a genre or theme and press Enter (e.g. enemies to lovers)")}">
         ${GENRE_RULES[item.kind] ? `<div class="row quick-genres" id="gQuick" style="gap:6px;margin-top:8px"></div>` : ""}
-        <label class="label" for="fDesc">What it’s about</label><textarea id="fDesc" class="field" placeholder="A few lines about the story…">${esc(item.description)}</textarea>
-        ${manual || editing ? `<label class="label" for="fCover">Cover image link (optional)</label><input id="fCover" class="field" value="${esc(item.cover || "")}" placeholder="Leave empty for a handmade cover">` : ""}
-        ${!editing ? `<label class="label">Shelf</label><div class="seg" id="cStatus"><button type="button" data-s="done" aria-pressed="${item.status === "done"}">${K.done}</button><button type="button" data-s="want" aria-pressed="${item.status === "want"}">${K.want}</button></div>` : ""}
-        <div id="rateWrap" ${item.status === "want" && !editing ? 'hidden' : ""}><label class="label">Your rating</label><div class="stars" id="cStars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-n="${n}" aria-label="${n} stars" class="${stars >= n ? "on" : ""}">★</button>`).join("")}</div></div>
-        <div class="row end" style="margin-top:18px"><button class="btn gold" type="submit">${ICON.sparkle} ${editing ? "Save" : "Place it on the shelf"}</button></div>
+        <label class="label" for="fDesc">${t("What it’s about")}</label><textarea id="fDesc" class="field" placeholder="${t("A few lines about the story…")}">${esc(item.description)}</textarea>
+        ${manual || editing ? `<label class="label" for="fCover">${t("Cover image link (optional)")}</label><input id="fCover" class="field" value="${esc(item.cover || "")}" placeholder="${t("Leave empty for a handmade cover")}">` : ""}
+        ${!editing ? `<label class="label">${t("Shelf")}</label><div class="seg" id="cStatus"><button type="button" data-s="done" aria-pressed="${item.status === "done"}">${K.done}</button><button type="button" data-s="want" aria-pressed="${item.status === "want"}">${K.want}</button></div>` : ""}
+        <div id="rateWrap" ${item.status === "want" && !editing ? 'hidden' : ""}><label class="label">${t("Your rating")}</label><div class="stars" id="cStars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-n="${n}" aria-label="${isHr() ? `${n} ${plural(n, ["zvjezdica", "zvjezdice", "zvjezdica"])}` : `${n} stars`}" class="${stars >= n ? "on" : ""}">★</button>`).join("")}</div></div>
+        <div class="row end" style="margin-top:18px"><button class="btn gold" type="submit">${ICON.sparkle} ${t(editing ? "Save" : "Place it on the shelf")}</button></div>
       </form>
     </div>`;
   const w = openModal(html, { wide: true, wax: ICON.sparkle });
   const paintChips = () => {
-    $("#gChips", w).innerHTML = genres.map((g, i) => `<button type="button" class="chip" aria-pressed="true" data-i="${i}">${esc(g)} <span class="x">×</span></button>`).join("") || `<span class="hint">None yet</span>`;
+    $("#gChips", w).innerHTML = genres.map((g, i) => `<button type="button" class="chip" aria-pressed="true" data-i="${i}">${esc(tg(g))} <span class="x">×</span></button>`).join("") || `<span class="hint">${t("None yet")}</span>`;
     $$("#gChips .chip", w).forEach(b => b.addEventListener("click", () => { genres.splice(+b.dataset.i, 1); paintChips(); }));
     // one-tap genre shelves, so every new item lands under a genre label
     const q = $("#gQuick", w); if (!q) return;
     const shelf = genres.length ? broadGenre({ ...item, genres }) : null;
     const opts = GENRE_RULES[item.kind].map(r => r[0]).filter(g => !genres.some(x => x.toLowerCase() === g.toLowerCase()));
-    q.innerHTML = `<span class="hint" style="width:100%">${shelf ? `It will stand in the <b>${esc(shelf)}</b> section. ` : "No genre yet: pick one so it gets a section. "}Quick picks:</span>` +
-      opts.map(g => `<button type="button" class="chip" data-g="${esc(g)}">+ ${esc(g)}</button>`).join("");
+    q.innerHTML = `<span class="hint" style="width:100%">${shelf ? t("It will stand in the <b>{g}</b> section. ", { g: esc(tg(shelf)) }) : t("No genre yet: pick one so it gets a section. ")}${t("Quick picks:")}</span>` +
+      opts.map(g => `<button type="button" class="chip" data-g="${esc(g)}">+ ${esc(tg(g))}</button>`).join("");
     $$("button", q).forEach(b => b.addEventListener("click", () => { genres.unshift(b.dataset.g); paintChips(); }));
   };
   paintChips();
@@ -920,7 +975,7 @@ async function openConfirm(item, opts = {}) {
   // live handmade-cover preview while typing (when there's no real cover)
   const preview = debounce(() => {
     const cov = $("#fCover", w) ? $("#fCover", w).value.trim() : item.cover;
-    const draft = { ...item, title: $("#fTitle", w).value || "Untitled", creator: $("#fCreator", w).value, year: $("#fYear", w).value, source: $("#fSource", w) ? $("#fSource", w).value : item.source, cover: cov, genres };
+    const draft = { ...item, title: $("#fTitle", w).value || t("Untitled"), creator: $("#fCreator", w).value, year: $("#fYear", w).value, source: $("#fSource", w) ? $("#fSource", w).value : item.source, cover: cov, genres };
     $("#pvCover", w).innerHTML = coverHTML(draft);
     $("#pvBook", w).style.setProperty("--c", colorOf(draft).bg);
   }, 250);
@@ -949,7 +1004,7 @@ async function openConfirm(item, opts = {}) {
         await db.updateItem(item.id, data);
         if (stars !== ((myStars(item) || {}).stars || 0)) await db.setRating(item.id, stars, (myStars(item) || {}).note || "");
         delete state.colors[item.id];
-        await refresh(); closeModal(); renderShelves(); toast("Mended ✦");
+        await refresh(); closeModal(); renderShelves(); toast(t("Mended ✦"));
         return;
       }
       const added = await db.addItem(data);
@@ -961,13 +1016,13 @@ async function openConfirm(item, opts = {}) {
       if (!location.hash.startsWith(target)) { location.hash = target; await new Promise(r => setTimeout(r, 60)); }
       else renderShelves();
       flyToShelf(added);
-    } catch (err) { console.error(err); toast("The ink smudged: " + (err.message || "try again")); btn.disabled = false; }
+    } catch (err) { console.error(err); toast(t("The ink smudged: ") + (err.message || t("try again"))); btn.disabled = false; }
   });
 }
 
 function flyToShelf(it) {
   const el = $(`.vol[data-id="${it.id}"]`);
-  if (!el) { toast(`“${it.title}” is on your shelf ✦`); return; }
+  if (!el) { toast(t("“{title}” is on your shelf ✦", { title: it.title })); return; }
   el.scrollIntoView({ block: "center", behavior: "smooth" });
   el.style.opacity = "0";
   setTimeout(() => {
@@ -981,15 +1036,15 @@ function flyToShelf(it) {
       Object.assign(f.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", transform: "rotate(0deg)", opacity: ".2" });
     }));
     setTimeout(() => { f.remove(); el.style.opacity = ""; el.classList.add("pulled"); sparkleAt(r.left + r.width / 2, r.top + r.height / 3, 26); setTimeout(() => el.classList.remove("pulled"), 1600); }, 880);
-    toast(`“${it.title}” is on your shelf ✦`);
+    toast(t("“{title}” is on your shelf ✦", { title: it.title }));
   }, 450);
 }
 
 /* ═══════════════ "Find me something about…" ═══════════════ */
 function openSuggest(kind = "book", preset = "") {
-  const html = `<h2>Find me something…</h2>
-    <p class="lead">Tell me what you’re in the mood for: a few words like <i>dragons, enemies to lovers, cosy village</i>.</p>
-    <form id="sForm" class="row" style="flex-wrap:nowrap"><input id="sq" class="field" value="${esc(preset)}" placeholder="dragons, found family, slow burn…" required><button class="btn gold" type="submit">${ICON.wand} Conjure</button></form>
+  const html = `<h2>${t("Find me something…")}</h2>
+    <p class="lead">${t("Tell me what you’re in the mood for: a few words like <i>dragons, enemies to lovers, cosy village</i>.")}</p>
+    <form id="sForm" class="row" style="flex-wrap:nowrap"><input id="sq" class="field" value="${esc(preset)}" placeholder="${t("dragons, found family, slow burn…")}" required><button class="btn gold" type="submit">${ICON.wand} ${t("Conjure")}</button></form>
     <div id="sOut"></div>`;
   const w = openModal(html, { wide: true, wax: ICON.wand });
   const run = async q => {
@@ -999,13 +1054,13 @@ function openSuggest(kind = "book", preset = "") {
     const portals = lookup.ficLinks(q);
     const portalColors = { ao3: "#990000", wattpad: "#ff6122", tumblr: "#36465d", goodreads: "#7a5b3a" };
     out.innerHTML = `
-      <span class="label">Stories & fics</span>
-      <div class="portal-grid">${portals.map(p => `<a class="portal" style="--pc:${portalColors[p.source]}" href="${p.url}" target="_blank" rel="noopener"><b>${esc(p.label)} ↗</b><span>${esc(p.hint)} for “${esc(q)}”</span></a>`).join("")}</div>
-      <p class="hint" style="margin:8px 0 0">Found a fic you love? <button class="more-link" id="addFic">Put it on your shelf</button> with a handmade cover.</p>
-      ${friendsHits.length ? `<span class="label">Already on friends’ shelves</span><div class="results">${friendsHits.map(it => `<button class="result" data-fid="${it.id}">${coverHTML(it)}<b>${esc(it.title)}</b><span>on ${esc(possessive(nameOf(profileById(it.owner))))} shelf</span></button>`).join("")}</div>` : ""}
-      ${ownHits.length ? `<span class="label">You already have</span><div class="results">${ownHits.map(it => `<button class="result" data-fid="${it.id}">${coverHTML(it)}<b>${esc(it.title)}</b><span>${esc(it.status === "done" ? KINDS[it.kind].done : KINDS[it.kind].want)}</span></button>`).join("")}</div>` : ""}
-      <span class="label">Books that might enchant you</span>
-      <div id="bookSugg"><div class="loading">${ICON.quill.replace("<svg", '<svg class="quill-spin"')} Asking the librarians…</div></div>`;
+      <span class="label">${t("Stories & fics")}</span>
+      <div class="portal-grid">${portals.map(p => `<a class="portal" style="--pc:${portalColors[p.source]}" href="${p.url}" target="_blank" rel="noopener"><b>${esc(p.label)} ↗</b><span>${esc(t("{hint} for “{q}”", { hint: t(p.hint), q }))}</span></a>`).join("")}</div>
+      <p class="hint" style="margin:8px 0 0">${t("Found a fic you love?")} <button class="more-link" id="addFic">${t("Put it on your shelf")}</button>${t(" with a handmade cover.")}</p>
+      ${friendsHits.length ? `<span class="label">${t("Already on friends’ shelves")}</span><div class="results">${friendsHits.map(it => `<button class="result" data-fid="${it.id}">${coverHTML(it)}<b>${esc(it.title)}</b><span>${esc(onShelfOf(nameOf(profileById(it.owner))))}</span></button>`).join("")}</div>` : ""}
+      ${ownHits.length ? `<span class="label">${t("You already have")}</span><div class="results">${ownHits.map(it => `<button class="result" data-fid="${it.id}">${coverHTML(it)}<b>${esc(it.title)}</b><span>${esc(it.status === "done" ? KINDS[it.kind].done : KINDS[it.kind].want)}</span></button>`).join("")}</div>` : ""}
+      <span class="label">${t("Books that might enchant you")}</span>
+      <div id="bookSugg"><div class="loading">${ICON.quill.replace("<svg", '<svg class="quill-spin"')} ${t("Asking the librarians…")}</div></div>`;
     $$("[data-fid]", out).forEach(b => b.addEventListener("click", () => openDetail(state.items.find(i => i.id === b.dataset.fid))));
     $("#addFic", out).addEventListener("click", () => openConfirm({ kind: "book", status: "want", title: "", creator: "", year: "", description: "", cover: "", genres: q.split(/,\s*/).slice(0, 3).map(s => s.replace(/\b\w/g, c => c.toUpperCase())), source: "ao3", extra: {} }, { manual: true }));
     let books = [];
@@ -1013,8 +1068,8 @@ function openSuggest(kind = "book", preset = "") {
     const have = new Set(state.items.filter(i => state.me && i.owner === state.me.id).map(i => i.title.toLowerCase()));
     books = books.filter(b => !have.has(b.title.toLowerCase()));
     const bs = $("#bookSugg", w); if (!bs) return;
-    bs.innerHTML = books.length ? `<div class="results">${books.map((b, i) => `<div class="sugg-card">${coverHTML(b).replace('class="cover', `data-bi="${i}" class="cover`)}<b>${esc(b.title)}</b><span>${esc(b.creator)}${b.year ? ` · ${esc(b.year)}` : ""}${b.extra.rating ? ` · ${b.extra.rating.toFixed(1)}★` : ""}</span>${state.me ? `<button class="btn small" data-bi="${i}">${ICON.plus} Want to read</button>` : ""}</div>`).join("")}</div>`
-      : `<p class="hint">The librarians found nothing for that. Try fewer or simpler words (e.g. “dragons” or “witch romance”).</p>`;
+    bs.innerHTML = books.length ? `<div class="results">${books.map((b, i) => `<div class="sugg-card">${coverHTML(b).replace('class="cover', `data-bi="${i}" class="cover`)}<b>${esc(b.title)}</b><span>${esc(b.creator)}${b.year ? ` · ${esc(b.year)}` : ""}${b.extra.rating ? ` · ${b.extra.rating.toFixed(1)}★` : ""}</span>${state.me ? `<button class="btn small" data-bi="${i}">${ICON.plus} ${t("Want to read")}</button>` : ""}</div>`).join("")}</div>`
+      : `<p class="hint">${t("The librarians found nothing for that. Try fewer or simpler words (e.g. “dragons” or “witch romance”).")}</p>`;
     $$("[data-bi]", bs).forEach(b => b.addEventListener("click", () => { if (!state.me) return; const x = books[+b.dataset.bi]; openConfirm({ ...x, status: "want" }); }));
   };
   $("#sForm", w).addEventListener("submit", e => { e.preventDefault(); const q = $("#sq", w).value.trim(); if (q) run(q); });
@@ -1024,23 +1079,23 @@ function openSuggest(kind = "book", preset = "") {
 /* ═══════════════ friends, accounts, names ═══════════════ */
 function openInvite() {
   const link = `${siteBase()}#/join`;
-  const w = openModal(`<h2>Invite a friend</h2>
-    <p class="lead">Anyone with this link can make a bookcase with their own name in ${esc(hallName())}. They’ll see every shelf here, and you can rate each other’s books and films.</p>
-    <div class="link-box"><code>${esc(link)}</code><button class="btn gold small" id="copyInv">${ICON.link} Copy</button></div>
-    ${navigator.share ? `<p style="margin-top:14px"><button class="btn small" id="shareInv">${ICON.share} Send it…</button></p>` : ""}
-    <p class="hint" style="margin-top:14px">Only people you send the link to will know the Hall exists.</p>`, { wax: ICON.link });
-  $("#copyInv", w).addEventListener("click", async () => { try { await navigator.clipboard.writeText(link); toast("Invitation copied ✦"); } catch { prompt("Copy this link:", link); } });
-  const sh = $("#shareInv", w); if (sh) sh.addEventListener("click", () => navigator.share({ title: hallName(), text: `Come build your bookcase next to mine in ${hallName()}!`, url: link }).catch(() => {}));
+  const w = openModal(`<h2>${t("Invite a friend")}</h2>
+    <p class="lead">${t("Anyone with this link can make a bookcase with their own name in {hall}. They’ll see every shelf here, and you can rate each other’s books and films.", { hall: esc(hallName()) })}</p>
+    <div class="link-box"><code>${esc(link)}</code><button class="btn gold small" id="copyInv">${ICON.link} ${t("Copy")}</button></div>
+    ${navigator.share ? `<p style="margin-top:14px"><button class="btn small" id="shareInv">${ICON.share} ${t("Send it…")}</button></p>` : ""}
+    <p class="hint" style="margin-top:14px">${t("Only people you send the link to will know the Hall exists.")}</p>`, { wax: ICON.link });
+  $("#copyInv", w).addEventListener("click", async () => { try { await navigator.clipboard.writeText(link); toast(t("Invitation copied ✦")); } catch { prompt(t("Copy this link:"), link); } });
+  const sh = $("#shareInv", w); if (sh) sh.addEventListener("click", () => navigator.share({ title: hallName(), text: t("Come build your bookcase next to mine in {hall}!", { hall: hallName() }), url: link }).catch(() => {}));
 }
 
 function openAuth(which = "join") {
   const w = openModal(`<h2 id="aTitle"></h2><p class="lead" id="aLead"></p>
-    <div class="seg" style="margin-bottom:6px"><button data-w="join">Make my bookcase</button><button data-w="signin">Sign in</button></div>
+    <div class="seg" style="margin-bottom:6px"><button data-w="join">${t("Make my bookcase")}</button><button data-w="signin">${t("Sign in")}</button></div>
     <form id="aForm">
-      <div data-only="join"><label class="label" for="aName">Your name (written on your shelf)</label><input id="aName" class="field" placeholder="e.g. Mirko" maxlength="30"></div>
-      <div data-only="join"><label class="label" for="aUser">A short username (for your shelf’s link)</label><input id="aUser" class="field" placeholder="e.g. mirko" maxlength="24" pattern="[a-zA-Z0-9_\\-]{2,24}" autocapitalize="off"></div>
-      <label class="label" for="aEmail">Email</label><input id="aEmail" class="field" type="email" required autocomplete="email">
-      <label class="label" for="aPass">Password</label><input id="aPass" class="field" type="password" required minlength="6" autocomplete="current-password">
+      <div data-only="join"><label class="label" for="aName">${t("Your name (written on your shelf)")}</label><input id="aName" class="field" placeholder="${t("e.g. Mirko")}" maxlength="30"></div>
+      <div data-only="join"><label class="label" for="aUser">${t("A short username (for your shelf’s link)")}</label><input id="aUser" class="field" placeholder="${t("e.g. mirko")}" maxlength="24" pattern="[a-zA-Z0-9_\\-]{2,24}" autocapitalize="off"></div>
+      <label class="label" for="aEmail">${t("Email")}</label><input id="aEmail" class="field" type="email" required autocomplete="email">
+      <label class="label" for="aPass">${t("Password")}</label><input id="aPass" class="field" type="password" required minlength="6" autocomplete="current-password">
       <p class="hint" id="aMsg" role="alert"></p>
       <div class="row end"><button class="btn gold" type="submit" id="aGo"></button></div>
     </form>`, { wax: ICON.user });
@@ -1048,9 +1103,9 @@ function openAuth(which = "join") {
     $$(".seg button", w).forEach(b => b.setAttribute("aria-pressed", b.dataset.w === which));
     $$("[data-only]", w).forEach(el => (el.hidden = el.dataset.only !== which));
     $("#aName", w).required = $("#aUser", w).required = which === "join";
-    $("#aTitle", w).textContent = which === "join" ? "Claim your alcove" : "Welcome back";
-    $("#aLead", w).textContent = which === "join" ? `Your bookcase will stand in ${hallName()} next to your friends’.` : "Your candle’s still lit.";
-    $("#aGo", w).textContent = which === "join" ? "Build my bookcase" : "Sign in";
+    $("#aTitle", w).textContent = t(which === "join" ? "Claim your alcove" : "Welcome back");
+    $("#aLead", w).textContent = which === "join" ? t("Your bookcase will stand in {hall} next to your friends’.", { hall: hallName() }) : t("Your candle’s still lit.");
+    $("#aGo", w).textContent = t(which === "join" ? "Build my bookcase" : "Sign in");
   };
   paint();
   $("#aName", w).addEventListener("input", e => { const u = $("#aUser", w); if (!u.dataset.touched) u.value = e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 24); });
@@ -1062,60 +1117,60 @@ function openAuth(which = "join") {
       const email = $("#aEmail", w).value.trim(), password = $("#aPass", w).value;
       if (which === "join") {
         const username = $("#aUser", w).value.trim().toLowerCase();
-        if (state.profiles.some(p => p.username === username)) throw new Error("That username is taken. Try another.");
+        if (state.profiles.some(p => p.username === username)) throw new Error(t("That username is taken. Try another."));
         const res = await db.signUp({ email, password, username, display_name: $("#aName", w).value.trim() });
-        if (!res.session) { msg.textContent = "Almost there! Check your email for a confirmation link, then come back and sign in."; go.disabled = false; return; }
+        if (!res.session) { msg.textContent = t("Almost there! Check your email for a confirmation link, then come back and sign in."); go.disabled = false; return; }
       } else await db.signIn({ email, password });
       state.me = await db.currentProfile(); await refresh();
       if (state.me && state.me.username === STARTER_SHELF_FOR.toLowerCase() && !state.items.some(i => i.owner === state.me.id)) { await seedShelf(); enrichPending(); }
       closeModal(); location.hash = shelfHref(state.me.username); route(true);
-      toast(`Welcome, ${nameOf(state.me)} ✦`);
-    } catch (err) { msg.textContent = err.message || "Something went wrong."; go.disabled = false; }
+      toast(t("Welcome, {name} ✦", { name: nameOf(state.me) }));
+    } catch (err) { msg.textContent = err.message || t("Something went wrong."); go.disabled = false; }
   });
 }
 
 function openAccount() {
   const w = openModal(`<h2>${esc(nameOf(state.me))}</h2><p class="lead">@${esc(state.me.username)}</p>
-    <label class="label" for="nName">Name on your shelf</label><input id="nName" class="field" value="${esc(state.me.display_name || "")}" maxlength="30">
+    <label class="label" for="nName">${t("Name on your shelf")}</label><input id="nName" class="field" value="${esc(state.me.display_name || "")}" maxlength="30">
     <div class="row" style="margin-top:16px;justify-content:space-between">
-      <button class="btn danger small" id="outBtn">Sign out</button>
-      <div class="row">${db.hasLocalItems() ? `<button class="btn small" id="impBtn">Bring shelf from this browser</button>` : ""}<button class="btn gold small" id="saveName">Save</button></div>
+      <button class="btn danger small" id="outBtn">${t("Sign out")}</button>
+      <div class="row">${db.hasLocalItems() ? `<button class="btn small" id="impBtn">${t("Bring shelf from this browser")}</button>` : ""}<button class="btn gold small" id="saveName">${t("Save")}</button></div>
     </div>`, { wax: ICON.user });
-  $("#saveName", w).addEventListener("click", async () => { state.me = await db.updateProfile({ display_name: $("#nName", w).value.trim() }); await refresh(); closeModal(); route(true); toast("Nameplate polished ✦"); });
+  $("#saveName", w).addEventListener("click", async () => { state.me = await db.updateProfile({ display_name: $("#nName", w).value.trim() }); await refresh(); closeModal(); route(true); toast(t("Nameplate polished ✦")); });
   $("#outBtn", w).addEventListener("click", async () => { await db.signOut(); state.me = null; closeModal(); location.hash = "#/"; route(); });
   const imp = $("#impBtn", w);
   if (imp) imp.addEventListener("click", async () => {
-    imp.disabled = true; imp.textContent = "Carrying books…";
+    imp.disabled = true; imp.textContent = t("Carrying books…");
     const local = db.localExport();
     for (const it of local.items) {
       const added = await db.addItem(it);
       const r = local.ratings.find(x => x.item_id === it.id);
       if (r) await db.setRating(added.id, r.stars, r.note || "");
     }
-    await refresh(); closeModal(); route(true); toast(`Brought over ${local.items.length} stories ✦`);
+    await refresh(); closeModal(); route(true); toast(t("Brought over {n} stories ✦", { n: local.items.length }));
   });
 }
 
 function openThemes() {
   const cur = currentThemeId();
-  const w = openModal(`<h2>Change the room</h2><p class="lead">Pick a look for the Hall and every shelf in it. Only this browser changes.</p>
-    <div class="theme-grid">${[...NEW_ROOMS, ...Object.keys(THEMES).filter(k => !NEW_ROOMS.includes(k))].map(id => [id, THEMES[id]]).map(([id, t]) => `<button class="theme-card" data-theme-id="${id}" aria-pressed="${id === cur}">
-      <span class="sw">${t.swatch.map(c => `<i style="background:${c}"></i>`).join("")}</span><b>${esc(t.name)}</b><span>${esc(t.blurb)}</span></button>`).join("")}</div>`, { wide: true, wax: ICON.brush });
+  const w = openModal(`<h2>${t("Change the room")}</h2><p class="lead">${t("Pick a look for the Hall and every shelf in it. Only this browser changes.")}</p>
+    <div class="theme-grid">${[...NEW_ROOMS, ...Object.keys(THEMES).filter(k => !NEW_ROOMS.includes(k))].map(id => [id, THEMES[id]]).map(([id, th]) => `<button class="theme-card" data-theme-id="${id}" aria-pressed="${id === cur}">
+      <span class="sw">${th.swatch.map(c => `<i style="background:${c}"></i>`).join("")}</span><b>${esc(themeText(th, "name"))}</b><span>${esc(themeText(th, "blurb"))}</span></button>`).join("")}</div>`, { wide: true, wax: ICON.brush });
   $$(".theme-card", w).forEach(b => b.addEventListener("click", () => {
     applyTheme(b.dataset.themeId);
     setBrand();
     $$(".theme-card", w).forEach(x => x.setAttribute("aria-pressed", x === b));
     route(true);
-    toast(`Welcome to the ${THEMES[b.dataset.themeId].name} ✦`);
+    toast(t("Welcome to the {name} ✦", { name: themeText(THEMES[b.dataset.themeId], "name") }));
   }));
 }
 
 function openNameModal() {
   const me = state.me;
-  const w = openModal(`<h2>Who keeps this shelf?</h2><p class="lead">Your name goes on the brass plate of your bookcase.</p>
-    <form id="nForm"><input id="nName" class="field" value="${esc(me.display_name || "")}" placeholder="Your name" maxlength="30" required>
-    <div class="row end" style="margin-top:14px"><button class="btn gold" type="submit">${ICON.sparkle} Engrave it</button></div></form>`, { wax: ICON.quill });
-  $("#nForm", w).addEventListener("submit", async e => { e.preventDefault(); state.me = await db.updateProfile({ display_name: $("#nName", w).value.trim() }); await refresh(); closeModal(); route(true); toast("Nameplate engraved ✦"); });
+  const w = openModal(`<h2>${t("Who keeps this shelf?")}</h2><p class="lead">${t("Your name goes on the brass plate of your bookcase.")}</p>
+    <form id="nForm"><input id="nName" class="field" value="${esc(me.display_name || "")}" placeholder="${t("Your name")}" maxlength="30" required>
+    <div class="row end" style="margin-top:14px"><button class="btn gold" type="submit">${ICON.sparkle} ${t("Engrave it")}</button></div></form>`, { wax: ICON.quill });
+  $("#nForm", w).addEventListener("submit", async e => { e.preventDefault(); state.me = await db.updateProfile({ display_name: $("#nName", w).value.trim() }); await refresh(); closeModal(); route(true); toast(t("Nameplate engraved ✦")); });
 }
 
 /* ═══════════════ dust motes & fireflies ═══════════════ */

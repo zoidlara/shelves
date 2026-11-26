@@ -141,6 +141,33 @@ export const THEMES = {
   },
 };
 
+// Croatian texts for each room (proper hall names stay as they are).
+const HR_TEXT = {
+  moonwood: { blurb: "Mahovinasto drvo pod srebrnim mjesecom, bršljan, krijesnice i zvijezde.",
+    kicker: "Knjižnica u šumi obasjanoj mjesečinom", sub: "Gdje je mahovina meka, mjesec pun, a svaka polica pomalo svijetli." },
+  starfall: { blurb: "Šumska čistina noću, nebo iza svake police, zvijezde padalice.",
+    kicker: "Gdje zvijezde silaze čitati", sub: "Čistina u šumi, nebo puno zvijezda i priča za svaku od njih." },
+  elderglow: { blurb: "Tirkizna i ljubičasta magija, svjetleće gljive, kristali i polarna svjetlost.",
+    kicker: "Pod polarnom svjetlošću", sub: "Svjetleće gljive, kristali koji pjevuše i knjige koje kao da čitaju tebe." },
+  fernstar: { name: "Paprat i zvijezda", hallName: "Paprat i zvijezda", blurb: "Stakleni staklenik noću: paprati, viseće biljke, mjedeni teleskopi.",
+    kicker: "Staklenik za priče", sub: "Paprat na svakoj polici, zvijezde kroz svako okno i lampa ostavljena upaljena za tebe." },
+  duskleaf: { blurb: "Šuma u sumrak: ljubičasto nebo, tople lampe, prve zvijezde.",
+    kicker: "Odmah nakon zalaska sunca", sub: "Lampe upaljene, nebo postaje ljubičasto, i još jedno poglavlje prije nego izađu zvijezde." },
+  academia: { name: "Mračna akademija", blurb: "Koža boje burgundca, mjed i kišna noć vani.",
+    sub: "Čitaonica za one koji knjige nikad ne vrate na vrijeme." },
+  forest: { name: "Začarana šuma", blurb: "Mahovinasti hrast, bršljan, gljive i krijesnice.",
+    kicker: "Duboko u Staroj šumi", sub: "Gdje drveće čuva svoje priče, a krijesnice ti čitaju preko ramena." },
+  celestial: { name: "Nebeski opservatorij", blurb: "Ponoćno plava, zlatne zvijezde, teleskopi i mjeseci.",
+    kicker: "Opservatorij priča", sub: "Svaka knjiga zvijezda, svaka polica zviježđe." },
+  cabin: { name: "Jesenska koliba", blurb: "Medeni bor, karirane deke, šalice koje se puše i snijeg koji pada.",
+    kicker: "Uz planinsku cestu", sub: "Deke, kakao i vatra koja pucketa. Ostani koliko god želiš." },
+  gothic: { name: "Gotička romansa", blurb: "Crna ebanovina, grimizni baršun, gavranovi i ruže.",
+    kicker: "Svetište noći", sub: "Svijeće upaljene, zavjese navučene i priča koja te neće pustiti spavati." },
+  modern: { name: "Svijetla knjižara", blurb: "Svijetli hrast, bijeli zidovi, biljke i šarene korice.",
+    kicker: "Knjige · Filmovi · Serije", sub: "Mala svijetla trgovina svega što voliš." },
+};
+for (const [id, hr] of Object.entries(HR_TEXT)) if (THEMES[id]) THEMES[id].hr = hr;
+
 export const THEME_KEY = "shelves.theme";
 export const currentThemeId = () => (THEMES[document.documentElement.dataset.theme] ? document.documentElement.dataset.theme : "academia");
 // The five night-forest rooms shown first in the chooser; the older looks follow.
