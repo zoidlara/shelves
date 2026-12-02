@@ -759,3 +759,19 @@ select.field option { background: var(--page-solid); }
 .comments .c-empty { font-style: italic; color: #6b4e2a; border: 0; }
 .c-form { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
 .c-form textarea { flex: 1; min-height: 56px; }
+
+/* "Calculate my shelf": a small button tucked into the top corner, and its tally */
+.calc-corner { position: absolute; top: 18px; right: clamp(8px, 2.4vw, 32px); z-index: 5; }
+@media (max-width: 640px) { .calc-corner { top: 8px; right: 8px; } .calc-corner .lbl { display: none; } }
+.calc-total { text-align: center; margin: 14px 0 10px; padding: 14px 10px; border-top: 1px solid rgba(74, 20, 24, .25); border-bottom: 1px solid rgba(74, 20, 24, .25); }
+.calc-big { display: block; font-family: var(--f-title); font-size: clamp(2.2rem, 7vw, 3.2rem); line-height: 1.1; }
+.calc-sub { display: block; font-style: italic; opacity: .7; margin-top: 4px; }
+.calc-list { list-style: none; padding: 0; margin: 0; max-height: 46vh; overflow-y: auto; }
+.calc-list li { display: flex; align-items: center; gap: 12px; padding: 7px 0; border-bottom: 1px solid rgba(74, 20, 24, .14); }
+.calc-list .c-t { flex: 1; min-width: 0; }
+.calc-list .c-t small { display: block; font-style: italic; opacity: .65; font-size: .85rem; }
+.calc-list .c-v { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.calc-list .c-v small { display: block; font-size: .78rem; opacity: .6; }
+.calc-list .c-est { display: block; font-size: .72rem; opacity: .55; }
+.calc-list .c-price { width: 92px; padding: 4px 8px; text-align: right; min-height: 0; }
+.calc-list .c-empty { font-style: italic; opacity: .65; border: 0; }

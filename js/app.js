@@ -5,6 +5,7 @@ import { HALL_NAME, STARTER_SHELF_FOR, DEFAULT_THEME } from "./config.js";
 import { esc, hash, paletteOf, seriesOf, coverHTML, sampleColor, emblemSVG, emblemFor, makeShareCard, hexHue } from "./covers.js";
 import { ICON, FLOURISH, SCONCE, windowSVG, vineSVG, SHARED_DEFS, fillBay } from "./art.js";
 import { THEMES, NEW_ROOMS, applyTheme, savedTheme, theme, currentThemeId } from "./themes.js";
+import * as stats from "./stats.js";
 
 /* ═══════════════ constants ═══════════════ */
 const KINDS = {
@@ -242,6 +243,7 @@ function renderLibrary() {
   }).join("");
   const name = nameOf(owner);
   view.innerHTML = `<section class="library">
+    <button class="btn small calc-corner" id="calcBtn">${ICON.calc}<span class="lbl">${kind === "book" ? (mine ? "Calculate my shelf" : "Calculate this shelf") : "Time spent"}</span></button>
     <div class="lib-sign">
       <div class="sign-board">
         <div class="sign-kicker">${{ book: "Ex Libris", film: "The Picture House of", show: "The Serial Room of", song: "The Music Room of" }[kind]}</div>
@@ -269,6 +271,7 @@ function renderLibrary() {
   $("#sortSel").addEventListener("change", e => { state.filter.sort = e.target.value; renderShelves(); });
   if (mine) $("#addBtn").addEventListener("click", () => openAdd(kind));
   $("#suggestBtn").addEventListener("click", () => openSuggest(kind));
+  $("#calcBtn").addEventListener("click", () => openCalc(owner, kind));
   renderShelves(true);
 }
 
@@ -771,6 +774,59 @@ function openDetail(it) {
   if (del) del.addEventListener("click", async () => {
     if (!del.dataset.sure) { del.dataset.sure = "1"; del.innerHTML = `${ICON.trash} Really remove?`; return; }
     await db.deleteItem(it.id); await refresh(); closeModal(); renderShelves(); toast(`“${it.title}” was returned to the wild`);
+  });
+}
+
+/* ═══════════════ CALCULATE: money on books, time on everything else ═══════════════ */
+function openCalc(owner, kind) {
+  const mine = isMine(owner); const K = KINDS[kind];
+  const list = state.items.filter(i => i.owner === owner.id && i.kind === kind && i.status === "done");
+  const isBook = kind === "book";
+  const whose = mine ? "your" : possessive(nameOf(owner));
+  const w = openModal(`<h2>${isBook ? "What the shelf cost" : "Time well spent"}</h2>
+    <p class="lead">${isBook ? `Every ${esc(K.one)} on ${esc(whose)} “${esc(K.done)}” shelf, priced as an ebook on Apple Books. Where no price turns up we make a fair guess.${mine ? " Tap any price to change it." : ""}`
+      : `How long ${mine ? "you’ve" : `${esc(nameOf(owner))} has`} spent with every ${esc(K.one)} on the “${esc(K.done)}” shelf.`}</p>
+    <div class="calc-total" id="calcTotal"><span class="calc-big">…</span><span class="calc-sub">counting ${list.length} ${esc(list.length === 1 ? K.one : K.one + "s")}</span></div>
+    <ul class="calc-list" id="calcList">${list.length ? list.map(it => `<li data-id="${esc(it.id)}"><span class="c-t">${esc(it.title)}<small>${esc(it.creator || "")}</small></span><span class="c-v">…</span></li>`).join("") : `<li class="c-empty">Nothing on the “${esc(K.done)}” shelf yet.</li>`}</ul>`, { wide: false });
+  if (!list.length) { $("#calcTotal .calc-big", w).textContent = isBook ? stats.fmtMoney(0) : "0 min"; $("#calcTotal .calc-sub", w).textContent = ""; return; }
+
+  const vals = {};
+  const paintTotal = () => {
+    const nums = Object.values(vals);
+    const total = nums.reduce((a, v) => a + (isBook ? v.value : v.minutes), 0);
+    const guesses = nums.filter(v => v.how === "estimate").length;
+    $("#calcTotal .calc-big", w).textContent = isBook ? stats.fmtMoney(total) : stats.fmtTime(total);
+    const left = list.length - nums.length;
+    const fun = isBook ? (total ? ` · about ${Math.max(1, Math.round(total / 3.5))} coffees` : "")
+      : total >= 60 ? ` · ${(total / 60).toFixed(total < 600 ? 1 : 0)} hours` : "";
+    $("#calcTotal .calc-sub", w).textContent = left ? `still counting… ${left} to go`
+      : `${list.length} ${list.length === 1 ? K.one : K.one + "s"}${fun}${guesses ? ` · ${guesses} estimated` : ""}`;
+  };
+  const row = it => $(`.calc-list li[data-id="${CSS.escape(it.id)}"] .c-v`, w);
+  const tag = how => how === "estimate" ? `<em class="c-est">estimate</em>` : how === "yours" ? `<em class="c-est">yours</em>` : "";
+
+  stats.mapLimit(list, 4, async it => {
+    const v = isBook ? await stats.bookPrice(it) : await stats.itemMinutes(it);
+    vals[it.id] = v;
+    const cell = row(it); if (!cell) return;
+    if (isBook && mine) {
+      cell.innerHTML = `<input class="field c-price" type="number" min="0" step="0.01" inputmode="decimal" value="${v.value.toFixed(2)}" aria-label="Price of ${esc(it.title)}">${tag(v.how)}`;
+      const inp = $("input", cell);
+      inp.addEventListener("change", async () => {
+        const value = Math.max(0, parseFloat(inp.value) || 0);
+        vals[it.id] = { value, how: "yours" }; paintTotal();
+        cell.querySelector(".c-est") ? (cell.querySelector(".c-est").textContent = "yours") : cell.insertAdjacentHTML("beforeend", tag("yours"));
+        try { await db.updateItem(it.id, { extra: { ...(it.extra || {}), price: value, priceHow: "yours" } }); it.extra = { ...(it.extra || {}), price: value, priceHow: "yours" }; } catch (e) { console.warn(e); }
+      });
+    } else {
+      cell.innerHTML = `${isBook ? stats.fmtMoney(v.value) : stats.fmtTime(v.minutes)}${v.note ? `<small>${esc(v.note)}</small>` : ""}${tag(v.how)}`;
+    }
+    paintTotal();
+    // Remember what we found on your own items, so it's instant next time.
+    if (mine && v.how !== "estimate" && v.how !== "yours" && v.how !== "saved") {
+      const extra = isBook ? { ...(it.extra || {}), price: v.value, priceHow: v.how } : { ...(it.extra || {}), totalMinutes: Math.round(v.minutes * 10) / 10, timeNote: v.note || "" };
+      it.extra = extra; db.updateItem(it.id, { extra }).catch(e => console.warn(e));
+    }
   });
 }
 

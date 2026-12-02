@@ -199,13 +199,33 @@ export async function searchShows(q) {
 }
 
 /* ───────────── Songs (preview, for later) ───────────── */
-export async function searchSongs(q) {
-  return (await itunes(q, "music", "song")).slice(0, 8).map(m => ({
+async function itunesSongs(q) {
+  return (await itunes(q, "music", "song")).map(m => ({
     kind: "song", title: m.trackName, creator: m.artistName || "", year: (m.releaseDate || "").slice(0, 4),
     description: m.collectionName ? `From the album “${m.collectionName}”.` : "",
     cover: (m.artworkUrl100 || "").replace(/\/\d+x\d+bb\./, "/600x600bb."), genres: tidyGenres([m.primaryGenreName]),
-    extra: { preview: m.previewUrl || null }, from: "iTunes",
+    extra: { preview: m.previewUrl || null, seconds: m.trackTimeMillis ? Math.round(m.trackTimeMillis / 1000) : null }, from: "iTunes",
   }));
+}
+
+// Deezer's public search needs no key and answers JSONP when asked with output=jsonp.
+async function deezerSongs(q) {
+  const d = await jsonp(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=10&output=jsonp`);
+  return (d.data || []).map(t => ({
+    kind: "song", title: t.title_short || t.title, creator: (t.artist && t.artist.name) || "", year: "",
+    description: t.album && t.album.title ? `From the album “${t.album.title}”.` : "",
+    cover: (t.album && (t.album.cover_xl || t.album.cover_big)) || "", genres: [],
+    extra: { preview: t.preview || null, seconds: t.duration || null }, from: "Deezer",
+  }));
+}
+
+export async function searchSongs(q) {
+  // Two free sources at once, so one being down or empty never leaves you with nothing.
+  const [a, b] = await Promise.allSettled([itunesSongs(q), deezerSongs(q)]);
+  const list = [...(a.status === "fulfilled" ? a.value : []), ...(b.status === "fulfilled" ? b.value : [])];
+  if (!list.length && a.status === "rejected" && b.status === "rejected") throw a.reason;
+  const seen = new Set();
+  return list.filter(s => { const k = norm(s.title) + "|" + norm(s.creator); if (!s.title || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10);
 }
 
 export function search(kind, q) {
