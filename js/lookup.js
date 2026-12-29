@@ -179,7 +179,7 @@ export async function searchBooks(q) {
   // žetvom" are different books in one series and must stay apart.
   const base = t => norm(String(t || "").replace(/\s*[-–—(,]\s*(novo\s+)?(izdanje|edition|meki uvez|tvrdi uvez|paperback|hardcover)\b.*$/i, ""));
   const main = t => base(String(t || "").split(":")[0]);
-  const same = (x, b) => base(x.title) === base(b.title) || (/:/.test(x.title) || /:/.test(b.title)) && main(x.title) === main(b.title);
+  const same = (x, b) => base(x.title) === base(b.title) || (/:/.test(x.title) !== /:/.test(b.title)) && main(x.title) === main(b.title);
   const out = [];
   for (const b of hr ? [...shops, ...gb, ...wd, ...ab] : [...ab, ...gb]) {
     const names = c => norm(c).split(" ").filter(w => w.length > 2);
@@ -191,7 +191,7 @@ export async function searchBooks(q) {
       if (!twin.genres.length) twin.genres = b.genres;
       if (!twin.extra.pages) twin.extra.pages = b.extra.pages;
       if (!twin.extra.isbn) twin.extra.isbn = b.extra.isbn;
-      if (!twin.year) twin.year = b.year;
+      if (!twin.year && b.creator) twin.year = b.year; // never take a year from a record with no author
       continue;
     }
     out.push(b);
@@ -202,7 +202,8 @@ export async function searchBooks(q) {
     if (!twin) continue;
     if (twin.cover && !b.cover) b.cover = twin.cover;
     if (!b.genres.length) b.genres = twin.genres;
-    if (twin.year && (!b.year || (twin.year < b.year && b.extra.lang !== "hr"))) b.year = twin.year;
+    // Open Library's year is the original's (or a stray record's): keep it off Croatian editions.
+    if (twin.year && b.extra.lang !== "hr" && (!b.year || twin.year < b.year)) b.year = twin.year;
     if (!b.extra.pages) b.extra.pages = twin.extra.pages;
     if (!b.description) b.extra.olKey = twin.extra.olKey;
     twin._used = true;
