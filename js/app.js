@@ -284,7 +284,7 @@ function renderLibrary() {
   }).join("");
   const name = nameOf(owner);
   view.innerHTML = `<section class="library">
-    <button class="btn small calc-corner" id="calcBtn">${ICON.calc}<span class="lbl">${kind === "book" ? (mine ? "Calculate my shelf" : "Calculate this shelf") : "Time spent"}</span></button>
+    <button class="btn small calc-corner" id="calcBtn">${ICON.calc}<span class="lbl">${t(kind === "book" ? (mine ? "Calculate my shelf" : "Calculate this shelf") : "Time spent")}</span></button>
     <div class="lib-sign">
       <div class="sign-board">
         <div class="sign-kicker">${K.kicker}</div>
@@ -825,11 +825,16 @@ function openCalc(owner, kind) {
   const list = state.items.filter(i => i.owner === owner.id && i.kind === kind && i.status === "done");
   const isBook = kind === "book";
   const whose = mine ? "your" : possessive(nameOf(owner));
-  const w = openModal(`<h2>${isBook ? "What the shelf cost" : "Time well spent"}</h2>
-    <p class="lead">${isBook ? `Every ${esc(K.one)} on ${esc(whose)} “${esc(K.done)}” shelf, priced as an ebook on Apple Books. Where no price turns up we make a fair guess.${mine ? " Tap any price to change it." : ""}`
-      : `How long ${mine ? "you’ve" : `${esc(nameOf(owner))} has`} spent with every ${esc(K.one)} on the “${esc(K.done)}” shelf.`}</p>
-    <div class="calc-total" id="calcTotal"><span class="calc-big">…</span><span class="calc-sub">counting ${list.length} ${esc(list.length === 1 ? K.one : K.one + "s")}</span></div>
-    <ul class="calc-list" id="calcList">${list.length ? list.map(it => `<li data-id="${esc(it.id)}"><span class="c-t">${esc(it.title)}<small>${esc(it.creator || "")}</small></span><span class="c-v">…</span></li>`).join("") : `<li class="c-empty">Nothing on the “${esc(K.done)}” shelf yet.</li>`}</ul>`, { wide: false });
+  const many = n => (K.forms ? plural(n, K.forms) : n === 1 ? K.one : K.one + "s");
+  const lead = isHr()
+    ? (isBook ? `Svaka knjiga s police „${esc(K.done)}”${mine ? "" : ` (${esc(nameOf(owner))})`}, po cijeni e-knjige na Apple Booksu. Gdje cijene nema, procijenimo je.${mine ? " Klikni na cijenu da je promijeniš." : ""}`
+      : `Koliko je ${mine ? "vremena otišlo" : `${esc(nameOf(owner))} potrošio/la`} na sve s police „${esc(K.done)}”.`)
+    : (isBook ? `Every ${esc(K.one)} on ${esc(whose)} “${esc(K.done)}” shelf, priced as an ebook on Apple Books. Where no price turns up we make a fair guess.${mine ? " Tap any price to change it." : ""}`
+      : `How long ${mine ? "you’ve" : `${esc(nameOf(owner))} has`} spent with every ${esc(K.one)} on the “${esc(K.done)}” shelf.`);
+  const w = openModal(`<h2>${t(isBook ? "What the shelf cost" : "Time well spent")}</h2>
+    <p class="lead">${lead}</p>
+    <div class="calc-total" id="calcTotal"><span class="calc-big">…</span><span class="calc-sub">${isHr() ? "brojim" : "counting"} ${list.length} ${esc(many(list.length))}</span></div>
+    <ul class="calc-list" id="calcList">${list.length ? list.map(it => `<li data-id="${esc(it.id)}"><span class="c-t">${esc(it.title)}<small>${esc(it.creator || "")}</small></span><span class="c-v">…</span></li>`).join("") : `<li class="c-empty">${isHr() ? `Na polici „${esc(K.done)}” još nema ničega.` : `Nothing on the “${esc(K.done)}” shelf yet.`}</li>`}</ul>`, { wide: false });
   if (!list.length) { $("#calcTotal .calc-big", w).textContent = isBook ? stats.fmtMoney(0) : "0 min"; $("#calcTotal .calc-sub", w).textContent = ""; return; }
 
   const vals = {};
@@ -839,25 +844,27 @@ function openCalc(owner, kind) {
     const guesses = nums.filter(v => v.how === "estimate").length;
     $("#calcTotal .calc-big", w).textContent = isBook ? stats.fmtMoney(total) : stats.fmtTime(total);
     const left = list.length - nums.length;
-    const fun = isBook ? (total ? ` · about ${Math.max(1, Math.round(total / 3.5))} coffees` : "")
-      : total >= 60 ? ` · ${(total / 60).toFixed(total < 600 ? 1 : 0)} hours` : "";
-    $("#calcTotal .calc-sub", w).textContent = left ? `still counting… ${left} to go`
-      : `${list.length} ${list.length === 1 ? K.one : K.one + "s"}${fun}${guesses ? ` · ${guesses} estimated` : ""}`;
+    const hrs = (total / 60).toFixed(total < 600 ? 1 : 0);
+    const coffees = Math.max(1, Math.round(total / 3.5));
+    const fun = isBook ? (total ? (isHr() ? ` · otprilike ${coffees} ${plural(coffees, ["kava", "kave", "kava"])}` : ` · about ${coffees} coffees`) : "")
+      : total >= 60 ? (isHr() ? ` · ${hrs.replace(".", ",")} h` : ` · ${hrs} hours`) : "";
+    $("#calcTotal .calc-sub", w).textContent = left ? (isHr() ? `još brojim… preostalo ${left}` : `still counting… ${left} to go`)
+      : `${list.length} ${many(list.length)}${fun}${guesses ? (isHr() ? ` · procijenjeno: ${guesses}` : ` · ${guesses} estimated`) : ""}`;
   };
   const row = it => $(`.calc-list li[data-id="${CSS.escape(it.id)}"] .c-v`, w);
-  const tag = how => how === "estimate" ? `<em class="c-est">estimate</em>` : how === "yours" ? `<em class="c-est">yours</em>` : "";
+  const tag = how => how === "estimate" ? `<em class="c-est">${t("estimate")}</em>` : how === "yours" ? `<em class="c-est">${t("yours")}</em>` : "";
 
   stats.mapLimit(list, 4, async it => {
     const v = isBook ? await stats.bookPrice(it) : await stats.itemMinutes(it);
     vals[it.id] = v;
     const cell = row(it); if (!cell) return;
     if (isBook && mine) {
-      cell.innerHTML = `<input class="field c-price" type="number" min="0" step="0.01" inputmode="decimal" value="${v.value.toFixed(2)}" aria-label="Price of ${esc(it.title)}">${tag(v.how)}`;
+      cell.innerHTML = `<input class="field c-price" type="number" min="0" step="0.01" inputmode="decimal" value="${v.value.toFixed(2)}" aria-label="${isHr() ? "Cijena" : "Price of"} ${esc(it.title)}">${tag(v.how)}`;
       const inp = $("input", cell);
       inp.addEventListener("change", async () => {
         const value = Math.max(0, parseFloat(inp.value) || 0);
         vals[it.id] = { value, how: "yours" }; paintTotal();
-        cell.querySelector(".c-est") ? (cell.querySelector(".c-est").textContent = "yours") : cell.insertAdjacentHTML("beforeend", tag("yours"));
+        cell.querySelector(".c-est") ? (cell.querySelector(".c-est").textContent = t("yours")) : cell.insertAdjacentHTML("beforeend", tag("yours"));
         try { await db.updateItem(it.id, { extra: { ...(it.extra || {}), price: value, priceHow: "yours" } }); it.extra = { ...(it.extra || {}), price: value, priceHow: "yours" }; } catch (e) { console.warn(e); }
       });
     } else {

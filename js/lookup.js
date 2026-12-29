@@ -4,7 +4,10 @@ import { TMDB_API_KEY } from "./config.js";
 const strip = (html = "") => {
   const d = document.createElement("div"); d.innerHTML = html; return (d.textContent || "").replace(/\s+/g, " ").trim();
 };
-const norm = s => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// Fold accents (č→c, š→s, đ→d…) instead of dropping them, so "Čarobnjak" still matches "Carobnjak".
+const norm = s => (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/ł/g, "l").replace(/[^a-z0-9]+/g, " ").trim();
+// Croatian letters in the query, or a visitor who chose Croatian: look in Croatian catalogues too.
+const croatian = q => /[čćšžđ]/i.test(q) || document.documentElement.lang === "hr";
 const https = u => (u || "").replace(/^http:/, "https:");
 
 async function getJSON(url, ms = 9000) {
@@ -44,8 +47,8 @@ const tidyGenres = list => {
 };
 
 /* ───────────── Books ───────────── */
-async function googleBooks(q) {
-  const d = await getJSON(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=10&printType=books`);
+async function googleBooks(q, lang = "") {
+  const d = await getJSON(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=10&printType=books${lang ? `&langRestrict=${lang}` : ""}`);
   return (d.items || []).map(v => {
     const i = v.volumeInfo || {};
     let cover = i.imageLinks && (i.imageLinks.extraLarge || i.imageLinks.large || i.imageLinks.medium || i.imageLinks.thumbnail);
@@ -55,13 +58,14 @@ async function googleBooks(q) {
       kind: "book", title: i.title + (i.subtitle && i.subtitle.length < 40 ? `: ${i.subtitle}` : ""),
       creator: (i.authors || []).join(", "), year: (i.publishedDate || "").slice(0, 4),
       description: strip(i.description || ""), cover, genres: tidyGenres(i.categories),
-      extra: { pages: i.pageCount || null, isbn: isbn ? isbn.identifier : null }, from: "Google Books",
+      extra: { pages: i.pageCount || null, isbn: isbn ? isbn.identifier : null, lang: i.language || "" }, from: "Google Books",
     };
   });
 }
 
-async function openLibrary(q) {
-  const d = await getJSON(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=10&fields=key,title,author_name,first_publish_year,cover_i,subject,number_of_pages_median`);
+async function openLibrary(q, lang = "") {
+  // lang=hr makes Open Library show the Croatian edition's title where one exists.
+  const d = await getJSON(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=10&fields=key,title,author_name,first_publish_year,cover_i,subject,number_of_pages_median${lang ? `&lang=${lang}` : ""}`);
   return (d.docs || []).map(b => ({
     kind: "book", title: b.title, creator: (b.author_name || []).slice(0, 2).join(", "), year: b.first_publish_year ? String(b.first_publish_year) : "",
     description: "", cover: b.cover_i ? `https://covers.openlibrary.org/b/id/${b.cover_i}-L.jpg` : "",
@@ -86,14 +90,80 @@ async function appleBooks(q) {
   }));
 }
 
+/* Croatian titles. Apple Books and Open Library mostly know a book by its original
+   or English title, and Google Books often runs out of its free daily quota. Wikidata
+   (the open catalogue behind Wikipedia) knows most books by their Croatian title too,
+   with the author, the year and the original title. We use that original title to
+   borrow a cover and blurb from the other catalogues, and keep the Croatian title. */
+const WD = "https://www.wikidata.org/w/api.php";
+const BOOKISH = /\b(roman|knjig|novel|book|zbirk|pripovijet|pripovijest|bajk|slikovnic|strip|ep\b|epsk|drama|poem|pjesm|priča|prica|serijal|series|novella|literary|written work|trilogi|memoar|biografij|esej)/i;
+async function wdEntities(ids, props) {
+  if (!ids.length) return {};
+  const d = await getJSON(`${WD}?action=wbgetentities&ids=${ids.join("|")}&props=${props}&languages=hr|en|bs|sr&format=json&origin=*`, 7000);
+  return d.entities || {};
+}
+const wdLabel = (e, langs = ["hr", "bs", "sr", "en"]) => { for (const l of langs) if (e && e.labels && e.labels[l]) return e.labels[l].value; return ""; };
+const wdClaimIds = (e, p) => ((e.claims && e.claims[p]) || []).map(c => c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id).filter(Boolean);
+const wdYear = e => { const c = ((e.claims && e.claims.P577) || [])[0]; const t = c && c.mainsnak.datavalue && c.mainsnak.datavalue.value.time; return t ? t.slice(1, 5).replace(/^0+/, "") : ""; };
+
+async function wikidataBooks(q) {
+  const s = await getJSON(`${WD}?action=wbsearchentities&search=${encodeURIComponent(q)}&language=hr&uselang=hr&type=item&limit=10&format=json&origin=*`, 7000);
+  const hits = (s.search || []).filter(h => BOOKISH.test(h.description || "") || !h.description);
+  if (!hits.length) return [];
+  const ents = await wdEntities(hits.map(h => h.id), "labels|descriptions|claims|sitelinks");
+  const books = hits.map(h => ents[h.id]).filter(e => e && (wdClaimIds(e, "P50").length || BOOKISH.test(((e.descriptions || {}).hr || (e.descriptions || {}).en || {}).value || "")));
+  const authorIds = [...new Set(books.flatMap(e => wdClaimIds(e, "P50").slice(0, 2)))];
+  const authors = await wdEntities(authorIds.slice(0, 40), "labels").catch(() => ({}));
+  const nq = norm(q);
+  return Promise.all(books.slice(0, 6).map(async e => {
+    const hr = wdLabel(e);
+    const en = (e.labels && e.labels.en && e.labels.en.value) || "";
+    const title = norm(hr).includes(nq) || !en ? hr : (norm(en).includes(nq) ? en : hr);
+    const creator = wdClaimIds(e, "P50").slice(0, 2).map(id => wdLabel(authors[id], ["hr", "en", "bs", "sr"])).filter(Boolean).join(", ");
+    let description = "";
+    const hrwiki = e.sitelinks && e.sitelinks.hrwiki && e.sitelinks.hrwiki.title;
+    if (hrwiki) {
+      try { const p = await getJSON(`https://hr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hrwiki.replace(/ /g, "_"))}`, 6000); description = p.extract || ""; } catch { /* no blurb */ }
+    }
+    return { kind: "book", title, creator, year: wdYear(e), description, cover: "", genres: [], extra: { pages: null, isbn: null, original: en && en !== title ? en : "", lang: "hr" }, from: "Wikidata" };
+  }));
+}
+
+// Borrow a cover, blurb, pages and genres for a Croatian title from its original edition.
+async function fillFromOriginal(b) {
+  const name = b.extra.original || b.title;
+  const author = (b.creator || "").split(",")[0];
+  const [a, o] = await Promise.allSettled([appleBooks(`${name} ${author}`.trim()), openLibrary(`${name} ${author}`.trim())]);
+  const pool = [...(a.status === "fulfilled" ? a.value : []), ...(o.status === "fulfilled" ? o.value : [])];
+  const last = norm(author).split(" ").slice(-1)[0];
+  const twin = pool.find(x => (norm(x.title).startsWith(norm(name)) || norm(name).startsWith(norm(x.title))) && (!last || norm(x.creator).includes(last)) && x.cover)
+    || pool.find(x => last && norm(x.creator).includes(last) && x.cover && norm(x.title).split(" ")[0] === norm(name).split(" ")[0]);
+  if (!twin) return b;
+  if (!b.cover) b.cover = twin.cover;
+  if (!b.description) b.description = twin.description;
+  if (!b.genres.length) b.genres = twin.genres;
+  if (!b.extra.pages) b.extra.pages = twin.extra.pages;
+  if (!b.year) b.year = twin.year;
+  if (!b.creator) b.creator = twin.creator;
+  if (!b.description && twin.extra.olKey) b.extra.olKey = twin.extra.olKey;
+  return b;
+}
+
 export async function searchBooks(q) {
-  // Three free sources at once; whichever answers fills in the others' gaps.
-  const [a, g, o] = await Promise.allSettled([appleBooks(q), googleBooks(q), openLibrary(q)]);
-  const ok = r => (r.status === "fulfilled" ? r.value : []);
-  const ab = ok(a), gb = ok(g), ol = ok(o);
+  // Several free sources at once; whichever answers fills in the others' gaps.
+  const hr = croatian(q);
+  const jobs = [appleBooks(q), googleBooks(q), openLibrary(q, hr ? "hr" : "")];
+  if (hr) jobs.push(wikidataBooks(q), googleBooks(q, "hr"));
+  const [a, g, o, w, gh] = await Promise.allSettled(jobs);
+  const ok = r => (r && r.status === "fulfilled" ? r.value : []);
+  let ab = ok(a), gb = ok(g), ol = ok(o);
+  // Croatian editions first: Google's Croatian-only results, then Wikidata's.
+  let wd = ok(w);
+  if (hr && wd.length) wd = await Promise.all(wd.map(b => fillFromOriginal(b).catch(() => b)));
+  gb = [...ok(gh), ...gb];
   const same = (x, b) => norm(x.title) === norm(b.title) || norm(b.title).startsWith(norm(x.title)) || norm(x.title).startsWith(norm(b.title));
   const out = [];
-  for (const b of [...ab, ...gb]) {
+  for (const b of hr ? [...gb, ...wd, ...ab] : [...ab, ...gb]) {
     const twin = out.find(x => same(x, b) && norm(x.creator).split(" ")[0] === norm(b.creator).split(" ")[0]);
     if (twin) { // already have it from another source: only fill what is missing
       if (!twin.description) twin.description = b.description;
@@ -101,6 +171,7 @@ export async function searchBooks(q) {
       if (!twin.genres.length) twin.genres = b.genres;
       if (!twin.extra.pages) twin.extra.pages = b.extra.pages;
       if (!twin.extra.isbn) twin.extra.isbn = b.extra.isbn;
+      if (!twin.year) twin.year = b.year;
       continue;
     }
     out.push(b);
@@ -119,7 +190,11 @@ export async function searchBooks(q) {
   for (const b of ol) if (!b._used) out.push(b);
   // de-duplicate same title+author
   const seen = new Set();
-  const uniq = out.filter(b => { const k = norm(b.title) + "|" + norm(b.creator).split(" ")[0]; if (seen.has(k)) return false; seen.add(k); return true; });
+  let uniq = out.filter(b => { const k = norm(b.title) + "|" + norm(b.creator).split(" ")[0]; if (seen.has(k)) return false; seen.add(k); return true; });
+  // Closest titles first, so the Croatian edition you typed isn't pushed off the list by translations.
+  const nq = norm(q);
+  const rank = b => { const t = norm(b.title); return (t === nq ? 0 : t.startsWith(nq) ? 1 : t.includes(nq) || nq.includes(t) ? 2 : 3) - (hr && b.extra.lang === "hr" ? 0.5 : 0) + (b.cover ? 0 : 0.3); };
+  uniq = uniq.map((b, i) => [b, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map(x => x[0]);
   // fill missing descriptions from Open Library for the top results
   await Promise.all(uniq.slice(0, 4).map(async b => {
     if (!b.description && b.extra.olKey) b.description = await olDescription(b.extra.olKey);

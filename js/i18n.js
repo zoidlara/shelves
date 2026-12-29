@@ -253,6 +253,15 @@ const HR = {
   "Nameplate engraved ✦": "Pločica s imenom ugravirana ✦",
   "just now": "upravo sada",
 
+  // calculate
+  "Calculate my shelf": "Izračunaj moju policu",
+  "Calculate this shelf": "Izračunaj ovu policu",
+  "Time spent": "Potrošeno vrijeme",
+  "What the shelf cost": "Koliko je polica koštala",
+  "Time well spent": "Dobro potrošeno vrijeme",
+  "estimate": "procjena",
+  "yours": "tvoje",
+
   // sources
   "A book": "Knjiga",
   "AO3 fic": "AO3 fik",

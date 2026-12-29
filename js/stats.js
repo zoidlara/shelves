@@ -2,7 +2,7 @@
 // watching and listening. Prices and running times come from free sources with no key
 // (Apple Books, iTunes, TVmaze). When nothing is found we make a sensible estimate and say so.
 
-const norm = s => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const norm = s => (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/[^a-z0-9]+/g, " ").trim();
 
 let n = 0;
 function jsonp(url, ms = 9000) {
@@ -75,7 +75,7 @@ export async function itemMinutes(it) {
       const eps = (show._embedded && show._embedded.episodes) || [];
       const fallback = show.averageRuntime || show.runtime || 30;
       const minutes = eps.reduce((a, e) => a + (e.runtime || fallback), 0);
-      if (minutes) return { minutes, how: "found", note: `${eps.length} episodes` };
+      if (minutes) return { minutes, how: "found", note: document.documentElement.lang === "hr" ? `${eps.length} epizoda` : `${eps.length} episodes` };
     } catch { /* estimate */ }
     return { minutes: 600, how: "estimate" };
   }
