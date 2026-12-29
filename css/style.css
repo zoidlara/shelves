@@ -786,3 +786,4 @@ select.field option { background: var(--page-solid); }
 html[data-theme="modern"] .banner-note a { color: inherit; }
 .sign-title { padding-bottom: .12em; }
 html[data-theme] .parchment .chip:not([aria-pressed="true"]) { color: #4a1418; border-color: rgba(74, 20, 24, .45); }
+.parchment p > a:not(.btn) { color: #4a1418; }

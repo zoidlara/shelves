@@ -173,7 +173,7 @@ function route(force = false) {
     if (!sameShelf || force === true) { state.filter.genre = null; state.filter.q = ""; renderLibrary(); window.scrollTo({ top: 0 }); }
   } else { renderHall(); window.scrollTo({ top: 0 }); }
   if (r.join && db.mode === "cloud" && !state.me) openAuth("join");
-  if (r.item) { const it = (r.free ? freeItems(isHr()) : state.items).find(i => i.id === r.item); if (it && !$(".detail", modalRoot)) openDetail(it); }
+  if (r.item) { const it = (r.free ? freeItems(isHr()) : state.items).find(i => i.id === r.item); if (it && !$(".detail", modalRoot)) (r.free ? openFree : openDetail)(it); }
 }
 
 /* ═══════════════ top bar ═══════════════ */

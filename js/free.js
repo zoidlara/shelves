@@ -11,32 +11,35 @@ const OFFER_DAYS = 7;
 export const FREE_OWNER = { id: "free-shelf", username: "", display_name: "" };
 export const MORE_FREE_KINDLE = "https://www.freebooksy.com/read/genre/fantasy/";
 
-const se = path => ({ link: `https://standardebooks.org/ebooks/${path}`, cover: `https://standardebooks.org/ebooks/${path}/downloads/cover.jpg`, where: "Standard Ebooks" });
+const se = path => ({ link: `https://standardebooks.org/ebooks/${path}`, where: "Standard Ebooks" });
+
+// Covers by Open Library id. Books without one get a handmade cover.
+const ol = id => `https://covers.openlibrary.org/b/id/${id}-L.jpg`;
 
 const BOOKS = [
   /* ── always free online ── */
   { title: "Pride and Prejudice", creator: "Jane Austen", year: "1813", pages: 400, genres: ["Romance", "Classics", "Enemies to Lovers"], ...se("jane-austen/pride-and-prejudice"),
     en: "Elizabeth Bennet is sure that proud Mr. Darcy is the last man she could ever marry. The original enemies-to-lovers slow burn.",
     hr: "Elizabeth Bennet sigurna je da je oholi gospodin Darcy posljednji čovjek za kojeg bi se udala. Izvorni „enemies to lovers” s polaganim tinjanjem." },
-  { title: "Jane Eyre", creator: "Charlotte Brontë", year: "1847", pages: 620, genres: ["Romance", "Gothic", "Classics"], ...se("charlotte-bronte/jane-eyre"),
+  { title: "Jane Eyre", cover: ol(8235363), creator: "Charlotte Brontë", year: "1847", pages: 620, genres: ["Romance", "Gothic", "Classics"], ...se("charlotte-bronte/jane-eyre"),
     en: "A quiet governess falls for the brooding master of Thornfield Hall, a house with a secret behind a locked door.",
     hr: "Tiha guvernanta zaljubljuje se u mračnog gospodara Thornfielda, kuće koja iza zaključanih vrata skriva tajnu." },
-  { title: "Wuthering Heights", creator: "Emily Brontë", year: "1847", pages: 390, genres: ["Romance", "Gothic", "Classics"], ...se("emily-bronte/wuthering-heights"),
+  { title: "Wuthering Heights", cover: ol(12818862), creator: "Emily Brontë", year: "1847", pages: 390, genres: ["Romance", "Gothic", "Classics"], ...se("emily-bronte/wuthering-heights"),
     en: "Cathy and Heathcliff love each other so fiercely that it ruins everyone around them, out on the wild Yorkshire moors.",
     hr: "Cathy i Heathcliff vole se tako silovito da unište sve oko sebe, usred divljih pustopoljina Yorkshirea." },
-  { title: "The Blue Castle", creator: "L. M. Montgomery", year: "1926", pages: 230, genres: ["Romance", "Classics"], ...se("l-m-montgomery/the-blue-castle"),
+  { title: "The Blue Castle", cover: ol(14640067), creator: "L. M. Montgomery", year: "1926", pages: 230, genres: ["Romance", "Classics"], ...se("l-m-montgomery/the-blue-castle"),
     en: "Told she has a year to live, timid Valancy stops obeying her awful family and goes looking for love in a cabin in the woods. Very cosy.",
     hr: "Kad joj kažu da ima još godinu dana života, plaha Valancy prestaje slušati svoju groznu obitelj i kreće po ljubav u kolibu u šumi. Jako ugodno za čitanje." },
-  { title: "Little Women", creator: "Louisa May Alcott", year: "1868", pages: 620, genres: ["Classics", "Family Life"], ...se("louisa-may-alcott/little-women"),
+  { title: "Little Women", cover: ol(8775559), creator: "Louisa May Alcott", year: "1868", pages: 620, genres: ["Classics", "Family Life"], ...se("louisa-may-alcott/little-women"),
     en: "Four very different sisters grow up, quarrel, fall in love and put on plays while their father is away at war.",
     hr: "Četiri posve različite sestre odrastaju, svađaju se, zaljubljuju i izvode predstave dok im je otac u ratu." },
-  { title: "Anne of Green Gables", creator: "L. M. Montgomery", year: "1908", pages: 340, genres: ["Young Adult", "Classics", "Friendship"], ...se("l-m-montgomery/anne-of-green-gables"),
+  { title: "Anne of Green Gables", cover: ol(14641084), creator: "L. M. Montgomery", year: "1908", pages: 340, genres: ["Young Adult", "Classics", "Friendship"], ...se("l-m-montgomery/anne-of-green-gables"),
     en: "A red-haired orphan with far too much imagination lands on a farm that had asked for a boy, and wins everyone over.",
     hr: "Crvenokosa sirotica s previše mašte stiže na imanje koje je tražilo dječaka i osvaja sve redom." },
-  { title: "The Secret Garden", creator: "Frances Hodgson Burnett", year: "1911", pages: 270, genres: ["Young Adult", "Classics", "Friendship"], ...se("frances-hodgson-burnett/the-secret-garden"),
+  { title: "The Secret Garden", cover: ol(12622062), creator: "Frances Hodgson Burnett", year: "1911", pages: 270, genres: ["Young Adult", "Classics", "Friendship"], ...se("frances-hodgson-burnett/the-secret-garden"),
     en: "A lonely girl in a big house on the moor finds the key to a garden nobody has entered for ten years. Pure cottagecore.",
     hr: "Usamljena djevojčica u velikoj kući pronalazi ključ vrta u koji deset godina nitko nije ušao. Čisti cottagecore." },
-  { title: "The Princess and the Goblin", creator: "George MacDonald", year: "1872", pages: 170, genres: ["Fantasy", "Fairy Tales", "Magic"], ...se("george-macdonald/the-princess-and-the-goblin"),
+  { title: "The Princess and the Goblin", cover: ol(14363454), creator: "George MacDonald", year: "1872", pages: 170, genres: ["Fantasy", "Fairy Tales", "Magic"], ...se("george-macdonald/the-princess-and-the-goblin"),
     en: "Princess Irene, a miner boy and a magic thread against the goblins tunnelling under her castle. An early classic of fantasy.",
     hr: "Princeza Irene, mladi rudar i čarobna nit protiv goblina koji kopaju tunele ispod njezina dvorca. Jedan od prvih klasika fantastike." },
   { title: "Dracula", creator: "Bram Stoker", year: "1897", pages: 540, genres: ["Horror", "Gothic", "Classics"], ...se("bram-stoker/dracula"),
@@ -46,7 +49,7 @@ const BOOKS = [
     link: "https://www.gutenberg.org/cache/epub/10007/pg10007-images.html", where: "Project Gutenberg",
     en: "A mysterious, beautiful guest arrives at a lonely castle, and Laura starts having strange dreams. A vampire story older than Dracula, short enough for one evening.",
     hr: "U osamljeni dvorac stiže tajanstvena lijepa gošća, a Laura počinje čudno sanjati. Priča o vampirici starija od Drakule, taman za jednu večer." },
-  { title: "Little Brother", creator: "Cory Doctorow", year: "2008", pages: 380, genres: ["Sci-Fi", "Young Adult", "Thriller"],
+  { title: "Little Brother", cover: ol(5728633), creator: "Cory Doctorow", year: "2008", pages: 380, genres: ["Sci-Fi", "Young Adult", "Thriller"],
     link: "https://craphound.com/littlebrother/download/", where: "craphound.com",
     en: "After an attack on San Francisco, teenage hackers take on a government that watches everyone. The author gives the ebook away himself.",
     hr: "Nakon napada na San Francisco tinejdžeri hakeri suprotstavljaju se državi koja sve nadzire. E-knjigu besplatno dijeli sam autor." },
@@ -54,7 +57,7 @@ const BOOKS = [
     link: "https://lektire.skole.hr/wp-content/uploads/2020/01/brlic-mazuranic_price-iz-davninee.pdf", where: "CARNET eLektire",
     en: "Potjeh, Regoč, Stribor’s Forest: Croatia’s best-loved fairy tales, woven from Slavic myth. In Croatian.",
     hr: "Potjeh, Regoč, Šuma Striborova: najdraže hrvatske bajke, istkane od slavenskih mitova. Na hrvatskom." },
-  { title: "Croatian Tales of Long Ago", creator: "Ivana Brlić-Mažuranić", year: "1922", pages: 260, genres: ["Fantasy", "Fairy Tales", "Mythology"],
+  { title: "Croatian Tales of Long Ago", cover: ol(6114789), creator: "Ivana Brlić-Mažuranić", year: "1922", pages: 260, genres: ["Fantasy", "Fairy Tales", "Mythology"],
     link: "https://www.gutenberg.org/cache/epub/60095/pg60095-images.html", where: "Project Gutenberg",
     en: "The English translation of Priče iz davnine. Lovely to send to a friend who doesn’t read Croatian.",
     hr: "Engleski prijevod Priča iz davnine. Lijepo za poslati prijateljima koji ne čitaju hrvatski." },
@@ -64,7 +67,7 @@ const BOOKS = [
     hr: "Tridesetak kratkih priča o zagrebačkim čudacima i autsajderima. Na hrvatskom." },
 
   /* ── free ebooks in the stores ── */
-  { store: true, standing: true, seen: "2026-12-28", title: "The Last Pendragon", creator: "Sarah Woodbury", year: "2010", pages: 149, genres: ["Fantasy", "Romance", "Historical"], series: "The Last Pendragon Saga #1",
+  { store: true, standing: true, seen: "2026-12-28", title: "The Last Pendragon", cover: ol(12644798), creator: "Sarah Woodbury", year: "2010", pages: 149, genres: ["Fantasy", "Romance", "Historical"], series: "The Last Pendragon Saga #1",
     link: "https://www.amazon.com/dp/B01BS64CJY", where: "Amazon Kindle",
     en: "Princess Rhiann was raised to fear demons. Then she meets Cade, King Arthur’s heir, who has a dangerous tie to the sidhe.",
     hr: "Princezu Rhiann odgojili su da se boji demona. A onda upozna Cadea, nasljednika kralja Arthura, kojeg s vilinskim svijetom veže opasna tajna." },
@@ -80,7 +83,7 @@ const BOOKS = [
     link: "https://www.amazon.com/dp/B087ZRJKG6", where: "Amazon Kindle",
     en: "A supernatural academy with dragon shifters, vampires and royal intrigue. One for the gap Fourth Wing left behind.",
     hr: "Nadnaravna akademija sa zmajevima, vampirima i kraljevskim spletkama. Za sve kojima nedostaje Fourth Wing." },
-  { store: true, seen: "2026-12-26", title: "The Palace of Lost Memories", creator: "C.J. Archer", year: "2018", pages: 0, genres: ["Fantasy", "Romance", "Mystery"], series: "After the Rift #1",
+  { store: true, seen: "2026-12-26", title: "The Palace of Lost Memories", cover: ol(9619034), creator: "C.J. Archer", year: "2018", pages: 0, genres: ["Fantasy", "Romance", "Mystery"], series: "After the Rift #1",
     link: "https://www.amazon.com/dp/B07FKBHRJP", where: "Amazon Kindle",
     en: "Someone poisoned the woman who may become queen. Josie, a doctor’s assistant, enters a palace where everyone hides something, the captain of the guards included.",
     hr: "Netko je otrovao moguću buduću kraljicu. Liječnička pomoćnica Josie ulazi u palaču u kojoj svatko nešto skriva, pa i kapetan straže." },
