@@ -1261,11 +1261,34 @@ function openAccount() {
   });
 }
 
+/* Each room's name in the picker is set in that room's own title font, as a preview.
+   The fonts are read from the stylesheet (html[data-theme="x"] { --f-title }), and the
+   room's .hall-title rule adds its italic or weight. Every room's fonts are loaded once. */
+let titleStyles = null;
+function themeTitleStyle(id) {
+  if (!titleStyles) {
+    titleStyles = {};
+    const rules = [];
+    for (const sh of document.styleSheets) { try { rules.push(...sh.cssRules); } catch { /* fonts from another site */ } }
+    const root = rules.find(r => r.selectorText === ":root" && r.style.getPropertyValue("--f-title"));
+    for (const k of Object.keys(THEMES)) {
+      const base = rules.find(r => r.selectorText === `html[data-theme="${k}"]` && r.style.getPropertyValue("--f-title")) || root;
+      const hall = rules.find(r => r.selectorText && r.selectorText.split(",").some(x => x.trim() === `html[data-theme="${k}"] .hall-title`));
+      const fam = base ? base.style.getPropertyValue("--f-title").trim() : "";
+      titleStyles[k] = [fam && `font-family:${fam}`, hall && hall.style.fontStyle && `font-style:${hall.style.fontStyle}`, hall && hall.style.fontWeight && `font-weight:${hall.style.fontWeight}`].filter(Boolean).join(";");
+    }
+    for (const [k, th] of Object.entries(THEMES)) {
+      if (!th.fonts) continue; // its own link: the active room's font link changes href when the room changes
+      const l = document.createElement("link"); l.rel = "stylesheet"; l.href = th.fonts; l.dataset.preview = k; document.head.appendChild(l);
+    }
+  }
+  return titleStyles[id] || "";
+}
 function openThemes() {
   const cur = currentThemeId();
   const w = openModal(`<h2>${t("Change the room")}</h2><p class="lead">${t("Pick a look for the Hall and every shelf in it. Only this browser changes.")}</p>
     <div class="theme-grid">${[...NEW_ROOMS, ...Object.keys(THEMES).filter(k => !NEW_ROOMS.includes(k))].map(id => [id, THEMES[id]]).map(([id, th]) => `<button class="theme-card" data-theme-id="${id}" aria-pressed="${id === cur}">
-      <span class="sw">${th.swatch.map(c => `<i style="background:${c}"></i>`).join("")}</span><b>${esc(themeText(th, "name"))}</b><span>${esc(themeText(th, "blurb"))}</span></button>`).join("")}</div>`, { wide: true, wax: ICON.brush });
+      <span class="sw">${th.swatch.map(c => `<i style="background:${c}"></i>`).join("")}</span><b style="${esc(themeTitleStyle(id))}">${esc(themeText(th, "name"))}</b><span>${esc(themeText(th, "blurb"))}</span></button>`).join("")}</div>`, { wide: true, wax: ICON.brush });
   $$(".theme-card", w).forEach(b => b.addEventListener("click", () => {
     applyTheme(b.dataset.themeId);
     setBrand();
