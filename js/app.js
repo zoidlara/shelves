@@ -65,18 +65,22 @@ function ago(ts) {
 }
 const myStars = it => (state.me && (it.ratings || []).find(r => r.user_id === state.me.id)) || null;
 /* Is this already on my shelf? Same kind, and the same title once case, accents, a leading
-   "The/A" and any subtitle are set aside. A Croatian title also matches the original title
+   "The/A" are set aside. A book or song may also lack its subtitle on one side ("Educated" and
+   "Educated: A Memoir"), but two different subtitles are two parts of a series, and so is any
+   subtitle on a film or show. A Croatian title also matches the original title
    that Wikidata gave us. Songs must share the artist, and films and shows the year (±1),
    because those titles repeat. */
-const dupKey = s => { const n = (s || "").toLowerCase().replace(/&/g, " and ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").split(/\s[:–—-]\s|:\s/)[0].replace(/[^a-z0-9]+/g, " ").trim(); return n.replace(/^(the|a|an) /, "") || n; };
-const dupTitles = it => new Set([it.title, it.extra && it.extra.original].filter(Boolean).map(dupKey).filter(Boolean));
+const dupKey = (s, whole) => { const n = (whole ? s || "" : (s || "").split(/\s[:–—-]\s|:\s/)[0]).toLowerCase().replace(/&/g, " and ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/[^a-z0-9]+/g, " ").trim(); return n.replace(/^(the|a|an) /, "") || n; };
+const dupTitles = it => [it.title, it.extra && it.extra.original].filter(Boolean).map(x => ({ full: dupKey(x, true), base: dupKey(x) })).filter(k => k.full);
+const sameTitle = (a, b, loose) => a.full === b.full || (loose && !!a.base && a.base === b.base && (a.full === a.base || b.full === b.base));
 function alreadyOnShelf(item) {
   if (!state.me) return null;
-  const mine = dupTitles(item); if (!mine.size) return null;
+  const mine = dupTitles(item); if (!mine.length) return null;
+  const loose = item.kind === "book" || item.kind === "song";
   const yr = it => parseInt(it.year, 10);
   return state.items.find(i => {
     if (i.owner !== state.me.id || i.kind !== item.kind || i.id === item.id) return false;
-    if (![...dupTitles(i)].some(k => mine.has(k))) return false;
+    if (!dupTitles(i).some(k => mine.some(m => sameTitle(k, m, loose)))) return false;
     if (item.kind === "song" && i.creator && item.creator) { const a = dupKey(i.creator), b = dupKey(item.creator); if (!a.includes(b) && !b.includes(a)) return false; }
     if ((item.kind === "film" || item.kind === "show") && yr(i) && yr(item) && Math.abs(yr(i) - yr(item)) > 1) return false;
     return true;
