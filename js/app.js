@@ -7,6 +7,7 @@ import { ICON, FLOURISH, SCONCE, windowSVG, vineSVG, SHARED_DEFS, fillBay } from
 import { THEMES, NEW_ROOMS, applyTheme, savedTheme, theme, currentThemeId } from "./themes.js";
 import * as stats from "./stats.js";
 import { t, tg, plural, setLang, isHr } from "./i18n.js";
+import { FREE_OWNER, freeItems, MORE_FREE_KINDLE } from "./free.js";
 
 /* ═══════════════ constants ═══════════════ */
 const KINDS_EN = {
@@ -157,6 +158,7 @@ function parseRoute() {
   const params = new URLSearchParams(qs || "");
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "shelf") return { page: "shelf", username: decodeURIComponent(parts[1] || ""), kind: URL_KIND[parts[2]] || "book", item: params.get("item") };
+  if (parts[0] === "free") return { page: "shelf", free: true, username: "", kind: "book", item: params.get("item") };
   if (parts[0] === "join") return { page: "hall", join: true };
   return { page: "hall" };
 }
@@ -166,12 +168,12 @@ function route(force = false) {
   state.route = parseRoute();
   renderTop();
   const r = state.route;
-  const sameShelf = prev.page === "shelf" && r.page === "shelf" && prev.username === r.username && prev.kind === r.kind;
+  const sameShelf = prev.page === "shelf" && r.page === "shelf" && prev.username === r.username && prev.kind === r.kind && !prev.free === !r.free;
   if (r.page === "shelf") {
     if (!sameShelf || force === true) { state.filter.genre = null; state.filter.q = ""; renderLibrary(); window.scrollTo({ top: 0 }); }
   } else { renderHall(); window.scrollTo({ top: 0 }); }
   if (r.join && db.mode === "cloud" && !state.me) openAuth("join");
-  if (r.item) { const it = state.items.find(i => i.id === r.item); if (it && !$(".detail", modalRoot)) openDetail(it); }
+  if (r.item) { const it = (r.free ? freeItems(isHr()) : state.items).find(i => i.id === r.item); if (it && !$(".detail", modalRoot)) openDetail(it); }
 }
 
 /* ═══════════════ top bar ═══════════════ */
@@ -256,7 +258,7 @@ function renderHall() {
       <div class="windows">${[0, 1, 2, 3, 4].map(i => windowSVG(i, currentThemeId()) + (i < 4 && theme().sconces ? SCONCE : "")).join("")}</div>
       <div class="wainscot"></div>
       <div class="runner"></div>
-      <div class="alcoves">${ppl.map(p => miniCase(p, p.id === meId)).join("")}${empty}</div>
+      <div class="alcoves">${ppl.map(p => miniCase(p, p.id === meId)).join("")}${freeCase()}${empty}</div>
     </div>
     ${db.mode === "local" ? `<p class="banner-note">${t("Your shelf is saved in this browser for now. To share it and give friends their own bookcases in this Hall, follow the short steps in the README.")}</p>` : ""}
   </section>`;
@@ -264,13 +266,66 @@ function renderHall() {
 
 /* ═══════════════ LIBRARY ═══════════════ */
 function currentOwner() {
+  if (state.route.free) return FREE_OWNER;
   const u = state.route.username;
   if (db.mode === "local") return state.profiles[0];
   return state.profiles.find(p => p.username === u) || null;
 }
 const isMine = owner => !!(state.me && owner && state.me.id === owner.id);
 
+/* The free shelf: recommended books that cost nothing, on a bookcase of their own (js/free.js). */
+function freeCase() {
+  const list = freeItems(isHr()); const half = Math.ceil(list.length / 2);
+  const spines = its => its.map(it => `<span class="mini-spine" style="--c:${colorOf(it).bg};--w:${8 + (hash(it.id) % 5)}px;--h:${38 + (hash(it.title) % 14)}px"></span>`).join("");
+  return `<a class="minicase free" href="#/free" aria-label="${t("Free to read")}"><div class="crown"></div>
+    <div class="frame"><div class="mini-shelf">${spines(list.slice(0, half))}</div><div class="mini-shelf">${spines(list.slice(half))}</div></div>
+    <div class="nameplate">${t("Free to read")}<small>${KINDS.book.count(list.length)}</small></div></a>`;
+}
+
+function renderFree() {
+  view.innerHTML = `<section class="library">
+    <div class="lib-sign"><div class="sign-board">
+      <div class="sign-kicker">${t("Recommended")}</div>
+      <h1 class="sign-title">${t("Free to read")}</h1>
+      ${FLOURISH}
+      <div class="sign-sub">${t("Good books that cost nothing, all of them legal. Pick one and start reading.")}</div>
+    </div></div>
+    <div class="bookcase" id="bookcase"></div>
+    <p class="banner-note">${t("Store offers can end any day, so check that the price says 0.00 before you click Buy.")} <a href="${MORE_FREE_KINDLE}" target="_blank" rel="noopener">${t("See today’s free Kindle fantasy ↗")}</a></p>
+  </section>`;
+  renderShelves(true);
+}
+
+function openFree(it) {
+  const f = it.free; const day = f.seen ? new Date(f.seen + "T12:00:00").toLocaleDateString(isHr() ? "hr-HR" : "en-GB", { day: "numeric", month: "long", year: "numeric" }) : "";
+  const note = !f.store ? t("Free to read online, no account needed.")
+    : `${f.standing ? t("The author gives this ebook away for free.") : t("Free when last checked, on {day}.", { day })} ${t("Check that the price says 0.00 before you click Buy.")}`;
+  const facts = [it.extra.series, it.extra.pages ? t("{n} pages", { n: it.extra.pages }) : "", t(f.lang === "hr" ? "in Croatian" : "in English")].filter(Boolean);
+  const w = openModal(`<div class="detail">
+    <div class="book3d-stage"><div class="book3d k-book" style="--c:${colorOf(it).bg}"><div class="b-front">${coverHTML(it)}</div><div class="b-spine"></div><div class="b-pages"></div><div class="b-back"></div></div><div class="book3d-shadow"></div></div>
+    <div>
+      <h2>${esc(it.title)}</h2>
+      <div class="d-by">${KINDS.book.by ? KINDS.book.by + " " : ""}${esc(it.creator)}${it.year ? ` · ${esc(it.year)}` : ""}</div>
+      <div class="hint" style="margin-top:4px">${esc(facts.join(" · "))}</div>
+      <div class="row" style="margin-top:10px;gap:6px">${it.genres.map(g => `<span class="chip">${esc(tg(g))}</span>`).join("")}</div>
+      <p class="d-desc">${esc(it.description)}</p>
+      <div class="divider"></div>
+      <p class="hint">${esc(note)}</p>
+      <div class="row read-links">
+        <a class="btn gold" href="${esc(it.link)}" target="_blank" rel="noopener">${ICON.book} ${f.store ? t("Get it on {where}", { where: esc(f.where) }) : t("Read on {where}", { where: esc(f.where) })} ↗</a>
+        ${state.me ? `<button class="btn" id="freeWish">${ICON.heart} ${esc(KINDS.book.wishAdd)}</button>` : ""}
+      </div>
+    </div></div>`, { wide: true, onClose: () => setItemInURL(null) });
+  setItemInURL(it.id);
+  const wish = $("#freeWish", w);
+  if (wish) wish.addEventListener("click", () => {
+    const { kind, title, creator, year, description, cover, genres, link, extra } = it;
+    openConfirm({ kind, status: "want", title, creator, year, description, cover, genres, link, source: "", extra: { ...extra } });
+  });
+}
+
 function renderLibrary() {
+  if (state.route.free) return renderFree();
   const owner = currentOwner();
   if (!owner) {
     view.innerHTML = `<section class="library"><div class="lib-sign"><div class="sign-board"><div class="sign-kicker">${t("Vacant")}</div><h1 class="sign-title">${t("Nobody here yet")}</h1><div class="sign-sub">${t("This bookcase hasn’t been built.")}</div></div></div><p style="text-align:center"><a class="btn" href="#/">${ICON.door} ${t("Back to the Hall")}</a></p></section>`;
@@ -302,6 +357,7 @@ function renderLibrary() {
       </select>
       ${mine ? `<button class="btn gold" id="addBtn">${ICON.quill} ${K.add}</button>` : ""}
       <button class="btn moss" id="suggestBtn">${ICON.wand} ${t("Find me something")}</button>
+      ${kind === "book" ? `<a class="btn" href="#/free">${ICON.book} ${t("Free to read")}</a>` : ""}
     </div>
     <div id="finds"></div>
     <div class="chips" id="genreChips"></div>
@@ -481,7 +537,8 @@ function packBays(list, room) {
 function renderShelves(animate = false) {
   const owner = currentOwner(); if (!owner) return;
   const kind = state.route.kind; const K = KINDS[kind]; const mine = isMine(owner);
-  let items = state.items.filter(i => i.owner === owner.id && i.kind === kind);
+  const free = !!state.route.free;
+  let items = free ? freeItems(isHr()) : state.items.filter(i => i.owner === owner.id && i.kind === kind);
   renderGenreChips(items);
   if (state.filter.genre) items = items.filter(i => (i.genres || []).includes(state.filter.genre));
   items = sortItems(items);
@@ -547,10 +604,10 @@ function renderShelves(animate = false) {
   };
 
   caseEl.innerHTML = `<div class="case-crown"><i class="cap"></i><i class="cove"></i><i class="dentils"></i><i class="fascia">${theme().vines ? vinesFor("crown" + owner.id, 3) : ""}</i></div>
-    <div class="case-body">${section("done", K.done)}${section("want", K.want)}</div>
+    <div class="case-body">${section("done", free ? t("Always free online") : K.done)}${section("want", free ? t("Free ebooks") : K.want)}</div>
     <div class="case-plinth"><i class="torus"></i><i class="base"></i></div>`;
 
-  $$("button.vol[data-id]", caseEl).forEach(b => b.addEventListener("click", () => { const it = state.items.find(i => i.id === b.dataset.id); if (it) openDetail(it); }));
+  $$("button.vol[data-id]", caseEl).forEach(b => b.addEventListener("click", () => { const it = items.find(i => i.id === b.dataset.id); if (it) (free ? openFree : openDetail)(it); }));
   $$("[data-add]", caseEl).forEach(b => b.addEventListener("click", () => openAdd(kind, { status: b.dataset.add })));
   applyThemeSearch();
   paintColors(items);

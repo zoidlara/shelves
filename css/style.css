@@ -780,3 +780,9 @@ select.field option { background: var(--page-solid); }
 .lang-btn { font-weight: 700; letter-spacing: .08em; min-width: 2.8em; justify-content: center; }
 .read-links { margin-top: 12px; }
 .read-links a.btn { text-decoration: none; }
+/* free shelf */
+.toolbar a.btn { text-decoration: none; }
+.banner-note a { color: var(--brass-hi); white-space: nowrap; }
+html[data-theme="modern"] .banner-note a { color: inherit; }
+.sign-title { padding-bottom: .12em; }
+html[data-theme] .parchment .chip:not([aria-pressed="true"]) { color: #4a1418; border-color: rgba(74, 20, 24, .45); }

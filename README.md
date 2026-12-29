@@ -64,6 +64,7 @@ js/lookup.js        finding books, films, shows and songs online
 js/covers.js        handmade covers, spine colours, share cards
 js/art.js           icons, ivy, fairy lights, shelf decorations
 js/seeds.js         the starter shelf
+js/free.js          the free shelf: recommended books that cost nothing
 supabase/schema.sql database tables and safety rules
 ```
 

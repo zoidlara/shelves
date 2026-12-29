@@ -49,7 +49,7 @@ const GENRES_HR = {
   "Family Life": "Obiteljski život", "Friendship": "Prijateljstvo", "Fairy Tales": "Bajke", "Mythology": "Mitologija",
   "War": "Rat", "History": "Povijest", "Biography": "Biografija", "Music": "Glazba", "Sports": "Sport", "Medical": "Medicinski",
   "Supernatural": "Nadnaravno", "Kids": "Za djecu", "Children": "Za djecu", "Enemies to Lovers": "Od neprijatelja do ljubavnika",
-  "Slow Burn": "Polagano tinjanje", "School": "Škola", "Magic School": "Škola magije", "Witches": "Vještice", "Wizards": "Čarobnjaci", "Comedy-drama": "Dramedija", "Found Family": "Odabrana obitelj",
+  "Slow Burn": "Polagano tinjanje", "Gothic": "Gotika", "Short Stories": "Kratke priče", "School": "Škola", "Magic School": "Škola magije", "Witches": "Vještice", "Wizards": "Čarobnjaci", "Comedy-drama": "Dramedija", "Found Family": "Odabrana obitelj",
 };
 export const tg = g => (lang === "hr" && GENRES_HR[g]) || g;
 
@@ -152,6 +152,22 @@ const HR = {
   "Borrow on Open Library": "Posudi na Open Libraryju",
   "Project Gutenberg (classics)": "Projekt Gutenberg (klasici)",
   "Google Books preview": "Pregled na Google Booksu",
+
+  // free shelf
+  "Free to read": "Besplatne knjige",
+  "Recommended": "Preporuke",
+  "Good books that cost nothing, all of them legal. Pick one and start reading.": "Dobre knjige koje ne koštaju ništa, i to posve legalno. Odaberi jednu i počni čitati.",
+  "Always free online": "Uvijek besplatno online",
+  "Free ebooks": "Besplatne e-knjige",
+  "Store offers can end any day, so check that the price says 0.00 before you click Buy.": "Ponude u trgovinama mogu završiti bilo koji dan, zato prije kupnje provjeri piše li cijena 0,00.",
+  "See today’s free Kindle fantasy ↗": "Današnja besplatna fantastika za Kindle ↗",
+  "Free to read online, no account needed.": "Čita se besplatno online, bez registracije.",
+  "The author gives this ebook away for free.": "Autorica ovu e-knjigu dijeli besplatno.",
+  "Free when last checked, on {day}.": "Besplatna pri zadnjoj provjeri, {day}",
+  "Check that the price says 0.00 before you click Buy.": "Prije kupnje provjeri piše li cijena 0,00.",
+  "in Croatian": "na hrvatskom", "in English": "na engleskom",
+  "Get it on {where}": "Preuzmi: {where}",
+  "Read on {where}": "Čitaj: {where}",
 
   // add
   "The Scribe’s Desk": "Pisarev stol",
