@@ -688,7 +688,7 @@ function renderShelves(animate = false) {
 function stackByDepth(root) {
   for (const bay of $$(".bay", root)) {
     const ox = parseFloat(bay.style.getPropertyValue("--ox")) || bay.clientWidth / 2;
-    for (const v of bay.querySelectorAll(".vol, .deco")) {
+    for (const v of bay.querySelectorAll(".vol, .deco, .g-mark")) {
       const cx = v.offsetLeft + v.offsetWidth / 2;
       v.style.setProperty("--z", Math.max(1, 400 - Math.round(Math.abs(cx - ox))));
       // The side facing the vanishing point is the visible one; is there a neighbour standing in front of it?
