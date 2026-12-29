@@ -914,9 +914,9 @@ function openCalc(owner, kind) {
   const whose = mine ? "your" : possessive(nameOf(owner));
   const many = n => (K.forms ? plural(n, K.forms) : n === 1 ? K.one : K.one + "s");
   const lead = isHr()
-    ? (isBook ? `Svaka knjiga s police „${esc(K.done)}”${mine ? "" : ` (${esc(nameOf(owner))})`}, po cijeni e-knjige na Apple Booksu. Gdje cijene nema, procijenimo je.${mine ? " Klikni na cijenu da je promijeniš." : ""}`
+    ? (isBook ? `Svaka knjiga s police „${esc(K.done)}”${mine ? "" : ` (${esc(nameOf(owner))})`}, po cijeni iz hrvatskih knjižara. Čega tamo nema, tražimo online (Apple Books), a ostalo procijenimo.${mine ? " Klikni na cijenu da je promijeniš." : ""}`
       : `Koliko je ${mine ? "vremena otišlo" : `${esc(nameOf(owner))} potrošio/la`} na sve s police „${esc(K.done)}”.`)
-    : (isBook ? `Every ${esc(K.one)} on ${esc(whose)} “${esc(K.done)}” shelf, priced as an ebook on Apple Books. Where no price turns up we make a fair guess.${mine ? " Tap any price to change it." : ""}`
+    : (isBook ? `Every ${esc(K.one)} on ${esc(whose)} “${esc(K.done)}” shelf, priced from Croatian bookshops first, then online as an ebook on Apple Books. Where no price turns up we make a fair guess.${mine ? " Tap any price to change it." : ""}`
       : `How long ${mine ? "you’ve" : `${esc(nameOf(owner))} has`} spent with every ${esc(K.one)} on the “${esc(K.done)}” shelf.`);
   const w = openModal(`<h2>${t(isBook ? "What the shelf cost" : "Time well spent")}</h2>
     <p class="lead">${lead}</p>
@@ -939,7 +939,8 @@ function openCalc(owner, kind) {
       : `${list.length} ${many(list.length)}${fun}${guesses ? (isHr() ? ` · procijenjeno: ${guesses}` : ` · ${guesses} estimated`) : ""}`;
   };
   const row = it => $(`.calc-list li[data-id="${CSS.escape(it.id)}"] .c-v`, w);
-  const tag = how => how === "estimate" ? `<em class="c-est">${t("estimate")}</em>` : how === "yours" ? `<em class="c-est">${t("yours")}</em>` : "";
+  const TAGS = { estimate: "estimate", yours: "yours", hr: "Croatian price", online: "online" };
+  const tag = how => TAGS[how] ? `<em class="c-est">${t(TAGS[how])}</em>` : "";
 
   stats.mapLimit(list, 4, async it => {
     const v = isBook ? await stats.bookPrice(it) : await stats.itemMinutes(it);
@@ -959,8 +960,8 @@ function openCalc(owner, kind) {
     }
     paintTotal();
     // Remember what we found on your own items, so it's instant next time.
-    if (mine && v.how !== "estimate" && v.how !== "yours" && v.how !== "saved") {
-      const extra = isBook ? { ...(it.extra || {}), price: v.value, priceHow: v.how } : { ...(it.extra || {}), totalMinutes: Math.round(v.minutes * 10) / 10, timeNote: v.note || "" };
+    if (mine && (isBook ? v.save && vals[it.id] === v : v.how !== "estimate" && v.how !== "saved")) {
+      const extra = isBook ? { ...(it.extra || {}), ...v.save } : { ...(it.extra || {}), totalMinutes: Math.round(v.minutes * 10) / 10, timeNote: v.note || "" };
       it.extra = extra; db.updateItem(it.id, { extra }).catch(e => console.warn(e));
     }
   });

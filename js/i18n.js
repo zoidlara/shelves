@@ -283,6 +283,8 @@ const HR = {
   "Time well spent": "Dobro potrošeno vrijeme",
   "estimate": "procjena",
   "yours": "tvoje",
+  "Croatian price": "HR cijena",
+  "online": "online",
 
   // sources
   "A book": "Knjiga",
