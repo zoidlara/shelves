@@ -132,7 +132,7 @@ async function boot() {
   });
   route();
   startMotes();
-  enrichPending();
+  enrichPending().then(fillMissingGenres);
   if (db.mode === "local" && !state.me.display_name) setTimeout(openNameModal, 900);
   if (db.recovery === "ready" && state.me) openNewPassword();
   else if (db.recovery) openAuth("forgot", t("That link has expired or was already used. Ask for a new one."));
@@ -171,6 +171,17 @@ async function enrichPending() {
     }
     try { await db.updateItem(it.id, patch); Object.assign(it, patch); } catch (e) { console.warn(e); }
     if (m && state.route.page === "shelf" && state.route.kind === it.kind) softRerender();
+  }
+}
+async function fillMissingGenres() {
+  if (!state.me) return;
+  const bare = state.items.filter(i => i.owner === state.me.id && GENRE_RULES[i.kind] && !(i.genres || []).length && !pickedShelf(i) && !(i.extra && i.extra.genreTried) && !(i.kind === "book" && FIC_SOURCES.includes(i.source))).slice(0, 25);
+  for (const it of bare) {
+    const m = await lookup.bestMatch(it);
+    const extra = { ...(it.extra || {}), genreTried: true };
+    const patch = { extra }; if (m && m.genres && m.genres.length) patch.genres = m.genres.slice(0, 5);
+    try { await db.updateItem(it.id, patch); Object.assign(it, patch); } catch (e) { console.warn(e); break; }
+    if (patch.genres && state.route.page === "shelf" && state.route.kind === it.kind) softRerender();
   }
 }
 const softRerender = debounce(() => { if (!modalRoot.children.length && state.route.page === "shelf") renderShelves(); }, 600);
@@ -432,7 +443,7 @@ const GENRE_RULES = {
     ["Comics", /comic|graphic novel|manga/], ["Design", /\bdesign|illustration|typograph|lettering|calligraph|\bdrawing/], ["Poetry", /poet/],
     ["Fantasy", /fantas|magic|dragon|fairy|myth|witch|wizard|fae\b/],
     ["Sci-Fi", /science fiction|sci-?fi|^science-?$|dystop|space opera|cyberpunk/],
-    ["Horror", /horror|ghost|vampire|zombie/], ["Mystery", /myster|thriller|crime|detective|suspense|murder/],
+    ["Horror", /horror|ghost|vampire|zombie/], ["Mystery", /myster|thriller|(?<!true )crime|detective|suspense|murder|noir/],
     ["Romance", /romanc|lovers|slow burn/],
     ["Young Adult", /young adult|\bya\b|teen|kid|child|chapter book|fable/],
     ["Historical", /histor/], ["Classics", /classic/],
@@ -452,20 +463,29 @@ const GENRE_RULES = {
   ],
 };
 GENRE_RULES.show = GENRE_RULES.film;
+const BROAD = new Set(["Drama", "Literary", "Adventure", "Action", "Family", "Historical", "Classics", "Young Adult"]);
 const FIC_SOURCES = ["ao3", "wattpad", "tumblr", "other"];
-function broadGenre(it) {
+// The section someone picked by hand (extra.shelf) always wins over the automatic guess.
+const pickedShelf = it => { const p = it.extra && it.extra.shelf; return p && (p === "Fics" || (GENRE_RULES[it.kind] || []).some(r => r[0] === p)) ? p : ""; };
+function autoGenre(it) {
   if (it.kind === "book" && FIC_SOURCES.includes(it.source)) return "Fics";
   const gs = (it.genres || []).map(g => g.toLowerCase());
   if (!gs.length) return "Unsorted";
-  for (const [name, re] of GENRE_RULES[it.kind] || []) if (gs.some(g => re.test(g))) return name;
-  return "Other";
+  // Go through the item's own tags in order (catalogues list the main genre first). Broad
+  // sections like Drama or Literary only win when no tag points somewhere more specific.
+  const rules = GENRE_RULES[it.kind] || [];
+  const hits = gs.map(g => { const r = rules.find(([, re]) => re.test(g)); return r && r[0]; }).filter(Boolean);
+  if (!hits.length) return "Other";
+  return hits.find(h => !BROAD.has(h)) || hits[0];
 }
+function broadGenre(it) { return pickedShelf(it) || autoGenre(it); }
+const shelfChoices = kind => [...(GENRE_RULES[kind] || []).map(r => r[0]), ...(kind === "book" ? ["Fics"] : [])];
 // Group a section's items by genre and put a labelled divider card in front of each group.
 function withGenreMarkers(list) {
   const seriesBucket = {}; const groups = new Map();
   for (const it of list) {
     const s = seriesOf(it); const key = s ? s + "|" + it.creator : "";
-    let g = key && seriesBucket[key];
+    let g = pickedShelf(it) || (key && seriesBucket[key]);
     if (!g) { g = broadGenre(it); if (key) seriesBucket[key] = g; }
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(it);
@@ -804,6 +824,7 @@ function openDetail(it) {
         : db.mode === "cloud" ? `<p class="hint"><button class="more-link" data-act="join">${t("Make your own bookcase")}</button>${t(" to join the conversation.")}</p>` : ""}
       <div class="divider"></div>
       <div class="row">
+        ${mine && GENRE_RULES[it.kind] ? `<label class="shelf-pick">${t("Section")} <select id="shelfSel" class="field">${[["", t("Automatic") + ` (${tg(autoGenre(it))})`], ...shelfChoices(it.kind).map(g => [g, tg(g)])].map(([v, l]) => `<option value="${esc(v)}" ${pickedShelf(it) === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>` : ""}
         ${mine ? `<button class="btn small" id="moveBtn">${ICON.move} ${isHr() ? "Premjesti u: " : "Move to "}${esc(it.status === "done" ? K.want : K.done)}</button>
                   <button class="btn small" id="editBtn">${ICON.edit} ${t("Edit")}</button>` : ""}
         ${!mine && state.me ? `<button class="btn small" id="wishBtn">${ICON.heart} ${esc(K.wishAdd)}</button>` : ""}
@@ -876,6 +897,12 @@ function openDetail(it) {
     await db.updateItem(it.id, { status }); await refresh(); closeModal(); renderShelves();
     toast(`${isHr() ? "Premješteno u: " : "Moved to "}${status === "done" ? K.done : K.want}`);
     const el = $(`.vol[data-id="${it.id}"]`); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); const r = el.getBoundingClientRect(); setTimeout(() => sparkleAt(r.left + r.width / 2, r.top + 40), 400); }
+  });
+  const sel = $("#shelfSel", w);
+  if (sel) sel.addEventListener("change", async () => {
+    const extra = { ...(it.extra || {}) }; if (sel.value) extra.shelf = sel.value; else delete extra.shelf;
+    try { await db.updateItem(it.id, { extra }); it.extra = extra; const cur = state.items.find(i => i.id === it.id); if (cur) cur.extra = extra; renderShelves(); toast(t("Moved to the {g} section ✦", { g: tg(broadGenre(it)) })); }
+    catch (e) { console.warn(e); toast(t("The ink smudged: ") + (e.message || t("try again"))); }
   });
   const ed = $("#editBtn", w); if (ed) ed.addEventListener("click", () => openConfirm({ ...it }, { editing: true }));
   const wish = $("#wishBtn", w);
@@ -1051,16 +1078,18 @@ async function openConfirm(item, opts = {}) {
       </form>
     </div>`;
   const w = openModal(html, { wide: true, wax: ICON.sparkle });
+  let shelfPick = pickedShelf(item);
   const paintChips = () => {
     $("#gChips", w).innerHTML = genres.map((g, i) => `<button type="button" class="chip" aria-pressed="true" data-i="${i}">${esc(tg(g))} <span class="x">×</span></button>`).join("") || `<span class="hint">${t("None yet")}</span>`;
     $$("#gChips .chip", w).forEach(b => b.addEventListener("click", () => { genres.splice(+b.dataset.i, 1); paintChips(); }));
     // one-tap genre shelves, so every new item lands under a genre label
     const q = $("#gQuick", w); if (!q) return;
-    const shelf = genres.length ? broadGenre({ ...item, genres }) : null;
-    const opts = GENRE_RULES[item.kind].map(r => r[0]).filter(g => !genres.some(x => x.toLowerCase() === g.toLowerCase()));
-    q.innerHTML = `<span class="hint" style="width:100%">${shelf ? t("It will stand in the <b>{g}</b> section. ", { g: esc(tg(shelf)) }) : t("No genre yet: pick one so it gets a section. ")}${t("Quick picks:")}</span>` +
-      opts.map(g => `<button type="button" class="chip" data-g="${esc(g)}">+ ${esc(tg(g))}</button>`).join("");
-    $$("button", q).forEach(b => b.addEventListener("click", () => { genres.unshift(b.dataset.g); paintChips(); }));
+    const auto = autoGenre({ ...item, genres, source: $("#fSource", w) ? $("#fSource", w).value : item.source });
+    const shelf = shelfPick || auto;
+    q.innerHTML = `<span class="hint" style="width:100%">${shelf !== "Unsorted" ? t("It will stand in the <b>{g}</b> section. ", { g: esc(tg(shelf)) }) : t("No genre yet: pick one so it gets a section. ")}${t("Tap a section to put it there yourself:")}</span>` +
+      `<button type="button" class="chip" data-g="" aria-pressed="${!shelfPick}">${t("Automatic")}${auto !== "Unsorted" && auto !== "Other" ? ` (${esc(tg(auto))})` : ""}</button>` +
+      shelfChoices(item.kind).map(g => `<button type="button" class="chip" data-g="${esc(g)}" aria-pressed="${shelfPick === g}">${esc(tg(g))}</button>`).join("");
+    $$("button", q).forEach(b => b.addEventListener("click", () => { shelfPick = b.dataset.g; paintChips(); }));
   };
   paintChips();
   $("#fGenre", w).addEventListener("keydown", e => {
@@ -1109,6 +1138,7 @@ async function openConfirm(item, opts = {}) {
     };
     if (!data.title) { btn.disabled = false; return; }
     if (data.cover !== item.cover) delete data.extra.color;
+    if (shelfPick) data.extra.shelf = shelfPick; else delete data.extra.shelf;
     delete data.extra.autoLookup;
     try {
       if (editing) {

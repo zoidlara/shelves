@@ -795,3 +795,7 @@ html[data-theme] .parchment .chip:not([aria-pressed="true"]) { color: #4a1418; b
 .dup-note[hidden] { display: none; }
 .dup-note b { font-family: var(--f-caps); letter-spacing: .08em; font-size: .8rem; text-transform: uppercase; color: #7a4f18; }
 .dup-note span { flex: 1 1 200px; font-size: .92rem; }
+
+/* pick which genre section an item stands in */
+.shelf-pick { display: inline-flex; align-items: center; gap: 8px; font-family: var(--f-caps); font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: var(--paper-soft); }
+.shelf-pick select { width: auto; padding: 6px 10px; font-size: .95rem; text-transform: none; letter-spacing: 0; }
