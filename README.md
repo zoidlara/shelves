@@ -33,15 +33,16 @@ This gives everyone accounts and puts all bookcases in one shared room.
 2. When it's ready, open **SQL Editor** (left sidebar) → **New query**, paste everything from [`supabase/schema.sql`](supabase/schema.sql), and press **Run**. You should see “Success”.
 3. Open **Authentication** → **Sign In / Providers** → **Email**, and switch **Confirm email** off. (This lets friends start right away without hunting for a confirmation email. You can leave it on if you prefer.)
 4. Open **Authentication** → **URL Configuration** and set **Site URL** to your Hall's address from step 1.
-5. Open **Project Settings** → **API** (or the **Connect** button) and copy two things: the **Project URL** and the **anon public** key.
-6. In this repository, open [`js/config.js`](js/config.js), click the pencil to edit, paste them between the quotes:
+5. So friends can reset a forgotten password, open **Authentication** → **Emails** → **SMTP Settings** and turn on **Enable custom SMTP**. Without it Supabase only emails your own project team. With Gmail: host `smtp.gmail.com`, port `465`, your Gmail address as sender and username, and a Google app password (not your normal one) as the password.
+6. Open **Project Settings** → **API** (or the **Connect** button) and copy two things: the **Project URL** and the **anon public** key.
+7. In this repository, open [`js/config.js`](js/config.js), click the pencil to edit, paste them between the quotes:
    ```js
    export const SUPABASE_URL = "https://abcdefgh.supabase.co";
    export const SUPABASE_ANON_KEY = "eyJhbGciOi...";
    ```
    and **Commit changes**. (The anon key is meant to be public; the database rules only let people change their own shelf.)
-7. Reload your Hall, press **Make my bookcase** and sign up. If your username is `mirko`, your starter books and films appear on your shelf automatically. Already added things in browser-only mode? Open the account button (top right) → **Bring shelf from this browser**.
-8. Press **Invite a friend**, copy the link and send it. Each friend who opens it can build their own bookcase next to yours.
+8. Reload your Hall, press **Make my bookcase** and sign up. If your username is `mirko`, your starter books and films appear on your shelf automatically. Already added things in browser-only mode? Open the account button (top right) → **Bring shelf from this browser**.
+9. Press **Invite a friend**, copy the link and send it. Each friend who opens it can build their own bookcase next to yours.
 
 ### Optional
 

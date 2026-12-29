@@ -42,9 +42,20 @@ function attachRatings(items, ratings, profiles, comments = []) {
 export let commentsReady = mode === "local";
 
 /* ───────────── API ───────────── */
+// Set when the page was opened from a "forgot password" email: "ready" or "expired".
+// Read from the address, not from Supabase's PASSWORD_RECOVERY event, because that
+// event also reaches every other tab that has the site open.
+export let recovery = null;
+
 export async function init() {
   if (mode === "cloud") {
     const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2");
+    const back = new URLSearchParams(location.hash.replace(/^#/, ""));
+    if (back.get("type") === "recovery" && back.get("access_token")) recovery = "ready";
+    else if (back.get("error_code") || back.get("error")) {
+      recovery = "expired";
+      history.replaceState(null, "", location.pathname + location.search);
+    }
     sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   } else localState();
 }
@@ -75,6 +86,15 @@ export async function signUp({ email, password, username, display_name }) {
 }
 export async function signIn({ email, password }) {
   const { error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+}
+// Emails a link that opens the site signed in, so a new password can be chosen.
+export async function sendPasswordReset(email, redirectTo) {
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
+  if (error) throw error;
+}
+export async function setPassword(password) {
+  const { error } = await sb.auth.updateUser({ password });
   if (error) throw error;
 }
 export async function signOut() { if (sb) await sb.auth.signOut(); }

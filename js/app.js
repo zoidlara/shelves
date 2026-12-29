@@ -134,6 +134,8 @@ async function boot() {
   startMotes();
   enrichPending();
   if (db.mode === "local" && !state.me.display_name) setTimeout(openNameModal, 900);
+  if (db.recovery === "ready" && state.me) openNewPassword();
+  else if (db.recovery) openAuth("forgot", t("That link has expired or was already used. Ask for a new one."));
 }
 
 async function refresh() {
@@ -1198,14 +1200,26 @@ function openInvite() {
   const sh = $("#shareInv", w); if (sh) sh.addEventListener("click", () => navigator.share({ title: hallName(), text: t("Come build your bookcase next to mine in {hall}!", { hall: hallName() }), url: link }).catch(() => {}));
 }
 
-function openAuth(which = "join") {
+// Supabase answers in English; say the common ones in the visitor's language.
+const AUTH_ERRORS = {
+  invalid_credentials: "That email and password don’t match.",
+  same_password: "That’s your old password. Choose a different one.",
+  weak_password: "That password is too easy to guess. Try a longer one.",
+  over_email_send_rate_limit: "Too many emails were sent just now. Try again in a little while.",
+  over_request_rate_limit: "Too many tries just now. Try again in a little while.",
+  email_address_not_authorized: "The Hall can’t send emails to friends yet. Ask whoever invited you for help.",
+};
+const authError = err => (AUTH_ERRORS[err.code] ? t(AUTH_ERRORS[err.code]) : err.message || t("Something went wrong."));
+
+function openAuth(which = "join", note = "") {
   const w = openModal(`<h2 id="aTitle"></h2><p class="lead" id="aLead"></p>
     <div class="seg" style="margin-bottom:6px"><button data-w="join">${t("Make my bookcase")}</button><button data-w="signin">${t("Sign in")}</button></div>
     <form id="aForm">
       <div data-only="join"><label class="label" for="aName">${t("Your name (written on your shelf)")}</label><input id="aName" class="field" placeholder="${t("e.g. Mirko")}" maxlength="30"></div>
       <div data-only="join"><label class="label" for="aUser">${t("A short username (for your shelf’s link)")}</label><input id="aUser" class="field" placeholder="${t("e.g. mirko")}" maxlength="24" pattern="[a-zA-Z0-9_\\-]{2,24}" autocapitalize="off"></div>
       <label class="label" for="aEmail">${t("Email")}</label><input id="aEmail" class="field" type="email" required autocomplete="email">
-      <label class="label" for="aPass">${t("Password")}</label><input id="aPass" class="field" type="password" required minlength="6" autocomplete="current-password">
+      <div id="aPassRow"><label class="label" for="aPass">${t("Password")}</label><input id="aPass" class="field" type="password" required minlength="6" autocomplete="current-password"></div>
+      <p data-only="signin" style="margin:8px 0 0"><button type="button" class="more-link" id="aForgot">${t("Forgot your password?")}</button></p>
       <p class="hint" id="aMsg" role="alert"></p>
       <div class="row end"><button class="btn gold" type="submit" id="aGo"></button></div>
     </form>`, { wax: ICON.user });
@@ -1213,18 +1227,27 @@ function openAuth(which = "join") {
     $$(".seg button", w).forEach(b => b.setAttribute("aria-pressed", b.dataset.w === which));
     $$("[data-only]", w).forEach(el => (el.hidden = el.dataset.only !== which));
     $("#aName", w).required = $("#aUser", w).required = which === "join";
-    $("#aTitle", w).textContent = t(which === "join" ? "Claim your alcove" : "Welcome back");
-    $("#aLead", w).textContent = which === "join" ? t("Your bookcase will stand in {hall} next to your friends’.", { hall: hallName() }) : t("Your candle’s still lit.");
-    $("#aGo", w).textContent = t(which === "join" ? "Build my bookcase" : "Sign in");
+    $("#aPassRow", w).hidden = which === "forgot"; $("#aPass", w).disabled = which === "forgot";
+    $("#aTitle", w).textContent = t(which === "join" ? "Claim your alcove" : which === "forgot" ? "Forgot your password?" : "Welcome back");
+    $("#aLead", w).textContent = which === "forgot" ? t("Write the email you signed up with and I’ll send you a link to choose a new one. Your shelf stays as it is.") : which === "join" ? t("Your bookcase will stand in {hall} next to your friends’.", { hall: hallName() }) : t("Your candle’s still lit.");
+    $("#aGo", w).textContent = t(which === "join" ? "Build my bookcase" : which === "forgot" ? "Send me the link" : "Sign in");
   };
   paint();
+  $("#aMsg", w).textContent = note;
+  $("#aForgot", w).addEventListener("click", () => { which = "forgot"; $("#aMsg", w).textContent = ""; paint(); $("#aEmail", w).focus(); });
   $("#aName", w).addEventListener("input", e => { const u = $("#aUser", w); if (!u.dataset.touched) u.value = e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 24); });
   $("#aUser", w).addEventListener("input", e => (e.target.dataset.touched = "1"));
-  $$(".seg button", w).forEach(b => b.addEventListener("click", () => { which = b.dataset.w; paint(); }));
+  $$(".seg button", w).forEach(b => b.addEventListener("click", () => { which = b.dataset.w; $("#aMsg", w).textContent = ""; $("#aGo", w).disabled = false; paint(); }));
   $("#aForm", w).addEventListener("submit", async e => {
     e.preventDefault(); const msg = $("#aMsg", w); msg.textContent = ""; const go = $("#aGo", w); go.disabled = true;
     try {
       const email = $("#aEmail", w).value.trim(), password = $("#aPass", w).value;
+      if (which === "forgot") {
+        await db.sendPasswordReset(email, siteBase());
+        msg.textContent = t("If {email} has a shelf here, the link is on its way. Look in spam too.", { email });
+        setTimeout(() => { go.disabled = false; }, 60000); // Supabase sends one email a minute at most
+        return;
+      }
       if (which === "join") {
         const username = $("#aUser", w).value.trim().toLowerCase();
         if (state.profiles.some(p => p.username === username)) throw new Error(t("That username is taken. Try another."));
@@ -1235,7 +1258,29 @@ function openAuth(which = "join") {
       if (state.me && state.me.username === STARTER_SHELF_FOR.toLowerCase() && !state.items.some(i => i.owner === state.me.id)) { await seedShelf(); enrichPending(); }
       closeModal(); location.hash = shelfHref(state.me.username); route(true);
       toast(t("Welcome, {name} ✦", { name: nameOf(state.me) }));
-    } catch (err) { msg.textContent = err.message || t("Something went wrong."); go.disabled = false; }
+    } catch (err) { msg.textContent = authError(err); go.disabled = false; }
+  });
+}
+
+// Opened by the link in the "forgot password" email; the link has already signed them in.
+function openNewPassword() {
+  const w = openModal(`<h2>${t("Choose a new password")}</h2><p class="lead">${t("For the shelf of {name}.", { name: esc(nameOf(state.me)) })}</p>
+    <form id="pForm">
+      <label class="label" for="pNew">${t("New password")}</label><input id="pNew" class="field" type="password" required minlength="6" autocomplete="new-password">
+      <label class="label" for="pAgain">${t("Once more")}</label><input id="pAgain" class="field" type="password" required minlength="6" autocomplete="new-password">
+      <p class="hint" id="pMsg" role="alert"></p>
+      <div class="row end"><button class="btn gold" type="submit" id="pGo">${t("Save")}</button></div>
+    </form>`, { wax: ICON.user });
+  $("#pForm", w).addEventListener("submit", async e => {
+    e.preventDefault(); const msg = $("#pMsg", w), go = $("#pGo", w); msg.textContent = "";
+    const password = $("#pNew", w).value;
+    if (password !== $("#pAgain", w).value) { msg.textContent = t("The two passwords aren’t the same."); return; }
+    go.disabled = true;
+    try {
+      await db.setPassword(password);
+      closeModal(); location.hash = shelfHref(state.me.username); route(true);
+      toast(t("Your new password is saved ✦"));
+    } catch (err) { msg.textContent = authError(err); go.disabled = false; }
   });
 }
 
