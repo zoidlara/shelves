@@ -389,7 +389,7 @@ select.field option { background: var(--page-solid); }
   --gilt: linear-gradient(90deg, #7d5d2a, #f4dfa2 32%, #c9a35c 52%, #f0d596 68%, #7a5a2c);
   position: relative; flex: none; width: var(--w); height: var(--h);
   padding: 0; border: 0; background: none;
-  transform-style: preserve-3d; z-index: 1; transition: filter .3s;
+  transform-style: preserve-3d; z-index: var(--z, 1); transition: filter .3s;
   animation: arrive .7s var(--ease-spring) both; animation-delay: calc(var(--i, 0) * 22ms);
 }
 .vol.decor { animation: none; cursor: default; pointer-events: none; }
@@ -466,7 +466,7 @@ select.field option { background: var(--page-solid); }
   background: linear-gradient(180deg, rgba(0, 0, 0, .6), rgba(0, 0, 0, .05) 40%, rgba(255, 240, 210, .08)), repeating-linear-gradient(90deg, #dacdb0 0 1px, #bcab87 1px 2px);
   box-shadow: inset 2px 0 0 var(--c), inset -2px 0 0 var(--c), inset 0 -3px 0 var(--c);
 }
-.vol:hover, .vol:focus-visible { z-index: 5; }
+.vol:hover, .vol:focus-visible, .vol.pulled { z-index: 900; }
 .vol:hover .body, .vol:focus-visible .body { transform: translateZ(calc(var(--d) / -2 + 28px)) translateY(-12px) rotateY(-32deg); }
 .vol:focus-visible { outline: none; }
 .vol:focus-visible .spine { box-shadow: var(--wear), 0 0 0 1px var(--brass-hi), 0 0 18px rgba(255, 210, 140, .5); }
@@ -504,7 +504,7 @@ select.field option { background: var(--page-solid); }
 
 /* ───── shelf objects ───── */
 .deco-run { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: flex-end; justify-content: space-evenly; transform-style: preserve-3d; pointer-events: none; }
-.deco { flex: none; position: relative; z-index: 1; pointer-events: none; }
+.deco { flex: none; position: relative; z-index: var(--z, 1); pointer-events: none; }
 .deco svg { display: block; overflow: visible; }
 .deco.obj { margin: 0 7px; }
 .deco.obj > svg { filter: drop-shadow(10px 6px 7px rgba(0, 0, 0, .55)); }
@@ -799,3 +799,9 @@ html[data-theme] .parchment .chip:not([aria-pressed="true"]) { color: #4a1418; b
 /* pick which genre section an item stands in */
 .shelf-pick { display: inline-flex; align-items: center; gap: 8px; font-family: var(--f-caps); font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: var(--paper-soft); }
 .shelf-pick select { width: auto; padding: 6px 10px; font-size: .95rem; text-transform: none; letter-spacing: 0; }
+
+/* A case tucked behind a neighbour at least as tall never shows its side. Safari doesn't sort the
+   cases by depth, so it painted each side over the case next to it, or let it glint through the gap.
+   stackByDepth() marks them; the side comes back when the case is lifted out. */
+.vol.tucked:not(:hover):not(:focus-visible):not(.pulled) .cover-face,
+.vol.tucked:not(:hover):not(:focus-visible):not(.pulled) .back-face { visibility: hidden; }

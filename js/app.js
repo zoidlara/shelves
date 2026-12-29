@@ -119,8 +119,10 @@ async function boot() {
   if (db.mode === "cloud" && state.me && state.me.username === STARTER_SHELF_FOR.toLowerCase() && !state.items.some(i => i.owner === state.me.id)) await seedShelf();
 
   window.addEventListener("hashchange", route);
-  let lastW = innerWidth;
-  window.addEventListener("resize", debounce(() => { if (Math.abs(innerWidth - lastW) < 30) return; lastW = innerWidth; if (state.route.page === "shelf") renderShelves(); }, 180));
+  // The layout width, not innerWidth: pinch-zooming a phone changes innerWidth and would rebuild the shelf mid-gesture.
+  const layoutW = () => document.documentElement.clientWidth;
+  let lastW = layoutW();
+  window.addEventListener("resize", debounce(() => { if (Math.abs(layoutW() - lastW) < 30) return; lastW = layoutW(); if (state.route.page === "shelf") renderShelves(); }, 180));
   db.onAuthChange(async () => {
     const before = state.me && state.me.id;
     state.me = await db.currentProfile().catch(() => null);
@@ -679,6 +681,21 @@ function renderShelves(animate = false) {
   $$("[data-add]", caseEl).forEach(b => b.addEventListener("click", () => openAdd(kind, { status: b.dataset.add })));
   applyThemeSearch();
   paintColors(items);
+  stackByDepth(caseEl);
+}
+/* Each case is its own little 3D box, and the browser paints neighbours in page order, not by
+   depth. Paint the cases nearest the vanishing point last, so each side face tucks behind its neighbour. */
+function stackByDepth(root) {
+  for (const bay of $$(".bay", root)) {
+    const ox = parseFloat(bay.style.getPropertyValue("--ox")) || bay.clientWidth / 2;
+    for (const v of bay.querySelectorAll(".vol, .deco")) {
+      const cx = v.offsetLeft + v.offsetWidth / 2;
+      v.style.setProperty("--z", Math.max(1, 400 - Math.round(Math.abs(cx - ox))));
+      // The side facing the vanishing point is the visible one; is there a neighbour standing in front of it?
+      const next = cx < ox ? v.nextElementSibling : v.previousElementSibling;
+      v.classList.toggle("tucked", !!next && next.matches(".vol:not(.lean)") && !v.matches(".lean") && next.offsetHeight >= v.offsetHeight);
+    }
+  }
 }
 
 // Sample real cover colours for spines (and remember them on your own items).
