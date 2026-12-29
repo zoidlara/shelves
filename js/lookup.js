@@ -174,7 +174,12 @@ export async function searchBooks(q) {
   // Croatian bookshops know translated books by their Croatian title; Stilus even gives the original title.
   let shops = ok(sh);
   if (shops.length) shops = await Promise.all(shops.map(b => (b.extra.original ? fillFromOriginal(b).catch(() => b) : b)));
-  const same = (x, b) => norm(x.title) === norm(b.title) || norm(b.title).startsWith(norm(x.title)) || norm(x.title).startsWith(norm(b.title));
+  // Same book only when the titles match once edition notes are dropped ("Igre gladi – izdanje 2025.")
+  // or one is the other plus a subtitle after a colon. "Igre gladi" and "Igre gladi – Svitanje nad
+  // žetvom" are different books in one series and must stay apart.
+  const base = t => norm(String(t || "").replace(/\s*[-–—(,]\s*(novo\s+)?(izdanje|edition|meki uvez|tvrdi uvez|paperback|hardcover)\b.*$/i, ""));
+  const main = t => base(String(t || "").split(":")[0]);
+  const same = (x, b) => base(x.title) === base(b.title) || (/:/.test(x.title) || /:/.test(b.title)) && main(x.title) === main(b.title);
   const out = [];
   for (const b of hr ? [...shops, ...gb, ...wd, ...ab] : [...ab, ...gb]) {
     const names = c => norm(c).split(" ").filter(w => w.length > 2);
@@ -197,7 +202,7 @@ export async function searchBooks(q) {
     if (!twin) continue;
     if (twin.cover && !b.cover) b.cover = twin.cover;
     if (!b.genres.length) b.genres = twin.genres;
-    if (twin.year && (!b.year || twin.year < b.year)) b.year = twin.year;
+    if (twin.year && (!b.year || (twin.year < b.year && b.extra.lang !== "hr"))) b.year = twin.year;
     if (!b.extra.pages) b.extra.pages = twin.extra.pages;
     if (!b.description) b.extra.olKey = twin.extra.olKey;
     twin._used = true;
@@ -208,7 +213,7 @@ export async function searchBooks(q) {
   let uniq = out.filter(b => { const k = norm(b.title) + "|" + norm(b.creator).split(" ")[0]; if (seen.has(k)) return false; seen.add(k); return true; });
   // Closest titles first, so the Croatian edition you typed isn't pushed off the list by translations.
   const nq = norm(q);
-  const rank = b => { const t = norm(b.title); return (t === nq ? 0 : t.startsWith(nq) ? 1 : t.includes(nq) || nq.includes(t) ? 2 : 3) - (hr && b.extra.lang === "hr" ? 0.5 : 0) + (b.cover ? 0 : 0.3); };
+  const rank = b => { const t = base(b.title); return (t === nq ? 0 : t.startsWith(nq) ? 1 : t.includes(nq) || nq.includes(t) ? 2 : 3) - (hr && b.extra.lang === "hr" ? 0.5 : 0) + (b.cover ? 0 : 0.3); };
   uniq = uniq.map((b, i) => [b, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map(x => x[0]);
   // fill missing descriptions from Open Library for the top results
   await Promise.all(uniq.slice(0, 4).map(async b => {

@@ -50,7 +50,7 @@ async function jsonpSandboxed(url, ms = 8000) {
 
 const decode = (html = "") => { const d = document.createElement("textarea"); d.innerHTML = String(html).replace(/<[^>]+>/g, " "); return d.value.replace(/\s+/g, " ").trim(); };
 // "Četvrto krilo (meki uvez)" → "Četvrto krilo"
-const cleanTitle = t => decode(t).replace(/\s*[-–(,]\s*(meki|tvrdi|mekani)\s+uvez\)?\s*$/i, "").replace(/\s*\((meki|tvrdi) uvez\)/gi, "").trim();
+const cleanTitle = t => decode(t).replace(/\s*[-–—]\s*(novo\s+)?izdanje\b.*$/i, "").replace(/\s*[-–(,]\s*(meki|tvrdi|mekani)\s+uvez\)?\s*$/i, "").replace(/\s*\((meki|tvrdi) uvez\)/gi, "").trim();
 const attr = (p, name) => { const a = (p.attributes || []).find(x => (x.name || "").toLowerCase() === name.toLowerCase()); return a && a.terms && a.terms[0] ? decode(a.terms[0].name) : ""; };
 const price = p => (p.prices && p.prices.price ? Number(p.prices.price) / 10 ** (p.prices.currency_minor_unit ?? 2) : null);
 const cover = p => (p.images && p.images[0] && (p.images[0].src || p.images[0].thumbnail)) || "";
