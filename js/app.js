@@ -64,6 +64,24 @@ function ago(ts) {
   for (const [u, n, hr] of units) if (s >= n) { const v = Math.floor(s / n); return isHr() ? `prije ${v} ${plural(v, hr)}` : `${v} ${u}${v > 1 ? "s" : ""} ago`; }
 }
 const myStars = it => (state.me && (it.ratings || []).find(r => r.user_id === state.me.id)) || null;
+/* Is this already on my shelf? Same kind, and the same title once case, accents, a leading
+   "The/A" and any subtitle are set aside. A Croatian title also matches the original title
+   that Wikidata gave us. Songs must share the artist, and films and shows the year (±1),
+   because those titles repeat. */
+const dupKey = s => { const n = (s || "").toLowerCase().replace(/&/g, " and ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").split(/\s[:–—-]\s|:\s/)[0].replace(/[^a-z0-9]+/g, " ").trim(); return n.replace(/^(the|a|an) /, "") || n; };
+const dupTitles = it => new Set([it.title, it.extra && it.extra.original].filter(Boolean).map(dupKey).filter(Boolean));
+function alreadyOnShelf(item) {
+  if (!state.me) return null;
+  const mine = dupTitles(item); if (!mine.size) return null;
+  const yr = it => parseInt(it.year, 10);
+  return state.items.find(i => {
+    if (i.owner !== state.me.id || i.kind !== item.kind || i.id === item.id) return false;
+    if (![...dupTitles(i)].some(k => mine.has(k))) return false;
+    if (item.kind === "song" && i.creator && item.creator) { const a = dupKey(i.creator), b = dupKey(item.creator); if (!a.includes(b) && !b.includes(a)) return false; }
+    if ((item.kind === "film" || item.kind === "show") && yr(i) && yr(item) && Math.abs(yr(i) - yr(item)) > 1) return false;
+    return true;
+  }) || null;
+}
 const ownerStars = it => (it.ratings || []).find(r => r.user_id === it.owner) || null;
 const avgStars = it => { const r = it.ratings || []; return r.length ? r.reduce((a, b) => a + b.stars, 0) / r.length : 0; };
 const siteBase = () => location.origin + location.pathname;
@@ -305,6 +323,7 @@ function openFree(it) {
   const f = it.free; const day = f.seen ? new Date(f.seen + "T12:00:00").toLocaleDateString(isHr() ? "hr-HR" : "en-GB", { day: "numeric", month: "long", year: "numeric" }) : "";
   const note = !f.store ? t("Free to read online, no account needed.")
     : `${f.standing ? t("The author gives this ebook away for free.") : t("Free when last checked, on {day}.", { day })} ${t("Check that the price says 0.00 before you click Buy.")}`;
+  const freeDup = alreadyOnShelf(it);
   const facts = [it.extra.series, it.extra.pages ? t("{n} pages", { n: it.extra.pages }) : "", t(f.lang === "hr" ? "in Croatian" : "in English")].filter(Boolean);
   const w = openModal(`<div class="detail">
     <div class="book3d-stage"><div class="book3d k-book" style="--c:${colorOf(it).bg}"><div class="b-front">${coverHTML(it)}</div><div class="b-spine"></div><div class="b-pages"></div><div class="b-back"></div></div><div class="book3d-shadow"></div></div>
@@ -318,10 +337,12 @@ function openFree(it) {
       <p class="hint">${esc(note)}</p>
       <div class="row read-links">
         <a class="btn gold" href="${esc(it.link)}" target="_blank" rel="noopener">${ICON.book} ${f.store ? t("Get it on {where}", { where: esc(f.where) }) : t("Read on {where}", { where: esc(f.where) })} ↗</a>
-        ${state.me ? `<button class="btn" id="freeWish">${ICON.heart} ${esc(KINDS.book.wishAdd)}</button>` : ""}
+        ${state.me ? (freeDup ? `<button class="btn" id="freeHave">✓ ${t("Already on your shelf")}</button>` : `<button class="btn" id="freeWish">${ICON.heart} ${esc(KINDS.book.wishAdd)}</button>`) : ""}
       </div>
     </div></div>`, { wide: true, onClose: () => setItemInURL(null) });
   setItemInURL(it.id);
+  const have = $("#freeHave", w);
+  if (have) have.addEventListener("click", () => { closeModal(true); openDetail(freeDup); });
   const wish = $("#freeWish", w);
   if (wish) wish.addEventListener("click", () => {
     const { kind, title, creator, year, description, cover, genres, link, extra } = it;
@@ -987,7 +1008,7 @@ function openAdd(kind = "book", opts = {}) {
       $("#manual2", w).addEventListener("click", () => openConfirm({ kind, status, title: q, creator: "", year: "", description: "", cover: "", genres: [], extra: {} }, { manual: true }));
       return;
     }
-    res.innerHTML = `<div class="results">${list.map((r, i) => `<button class="result" data-i="${i}">${coverHTML(r)}<b>${esc(r.title)}</b><span>${esc(r.creator || "")}${r.year ? ` · ${esc(r.year)}` : ""}</span><span class="src">${esc(r.from || "")}</span></button>`).join("")}</div>`;
+    res.innerHTML = `<div class="results">${list.map((r, i) => `<button class="result" data-i="${i}">${coverHTML(r)}<b>${esc(r.title)}</b><span>${esc(r.creator || "")}${r.year ? ` · ${esc(r.year)}` : ""}</span><span class="src">${alreadyOnShelf({ ...r, kind }) ? `<em class="have">${t("On your shelf")}</em>` : esc(r.from || "")}</span></button>`).join("")}</div>`;
     $$(".result", res).forEach(b => b.addEventListener("click", () => { const r = list[+b.dataset.i]; openConfirm({ ...r, status }); }));
   });
 }
@@ -999,6 +1020,7 @@ async function openConfirm(item, opts = {}) {
   let stars = editing ? ((myStars(item) || {}).stars || 0) : 0;
   const html = `<h2>${t(editing ? "Mend the binding" : manual ? "Bind a handmade copy" : "Ready for the shelf?")}</h2>
     <p class="lead">${opts.note ? esc(opts.note) + ". " : ""}${t(editing ? "Change anything you like." : "Check the details, fix anything, then place it on your shelf.")}</p>
+    ${editing ? "" : `<div class="dup-note" id="dupNote" role="status" hidden></div>`}
     <div class="detail">
       <div class="book3d-stage"><div class="book3d k-${item.kind}" id="pvBook" style="--c:${colorOf(item).bg}"><div class="b-front" id="pvCover">${coverHTML(item)}</div><div class="b-spine"></div><div class="b-pages"></div><div class="b-back"></div></div><div class="book3d-shadow"></div></div>
       <form id="cForm">
@@ -1049,6 +1071,20 @@ async function openConfirm(item, opts = {}) {
     $("#pvBook", w).style.setProperty("--c", colorOf(draft).bg);
   }, 250);
   ["#fTitle", "#fCreator", "#fYear", "#fSource", "#fCover"].forEach(s => { const el = $(s, w); if (el) el.addEventListener("input", preview); });
+
+  // tell them when it's already on their shelf, and offer to open that copy
+  const submitBtn = $("#cForm button[type=submit]", w);
+  const checkDup = () => {
+    const box = $("#dupNote", w); if (!box) return;
+    const dup = alreadyOnShelf({ ...item, title: $("#fTitle", w).value, creator: $("#fCreator", w).value, year: $("#fYear", w).value });
+    box.hidden = !dup;
+    submitBtn.innerHTML = `${ICON.sparkle} ${t(dup ? "Add it again anyway" : "Place it on the shelf")}`;
+    if (!dup) return;
+    const where = dup.status === "done" ? KINDS[dup.kind].done : KINDS[dup.kind].want;
+    box.innerHTML = `<b>${t("Already on your shelf")}</b><span>${t("“{title}” is under {shelf}.", { title: esc(dup.title) + (dup.year ? ` (${esc(dup.year)})` : ""), shelf: esc(where) })}</span><button type="button" class="btn small" id="dupOpen">${t("Open it")}</button>`;
+    $("#dupOpen", box).addEventListener("click", () => { closeModal(true); openDetail(dup); });
+  };
+  if (!editing) { checkDup(); $("#fTitle", w).addEventListener("input", debounce(checkDup, 250)); ["#fCreator", "#fYear"].forEach(s => $(s, w).addEventListener("input", debounce(checkDup, 250))); }
 
   // fetch a description for Open Library picks that came without one
   if (!item.description && item.extra && item.extra.olKey && !manual) {
@@ -1135,7 +1171,7 @@ function openSuggest(kind = "book", preset = "") {
     let books = [];
     try { books = await lookup.suggestBooks(q); } catch (e) { console.warn(e); }
     const have = new Set(state.items.filter(i => state.me && i.owner === state.me.id).map(i => i.title.toLowerCase()));
-    books = books.filter(b => !have.has(b.title.toLowerCase()));
+    books = books.filter(b => !have.has(b.title.toLowerCase()) && !alreadyOnShelf({ ...b, kind: "book" }));
     const bs = $("#bookSugg", w); if (!bs) return;
     bs.innerHTML = books.length ? `<div class="results">${books.map((b, i) => `<div class="sugg-card">${coverHTML(b).replace('class="cover', `data-bi="${i}" class="cover`)}<b>${esc(b.title)}</b><span>${esc(b.creator)}${b.year ? ` · ${esc(b.year)}` : ""}${b.extra.rating ? ` · ${b.extra.rating.toFixed(1)}★` : ""}</span>${state.me ? `<button class="btn small" data-bi="${i}">${ICON.plus} ${t("Want to read")}</button>` : ""}</div>`).join("")}</div>`
       : `<p class="hint">${t("The librarians found nothing for that. Try fewer or simpler words (e.g. “dragons” or “witch romance”).")}</p>`;
