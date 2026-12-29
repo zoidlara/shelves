@@ -107,11 +107,20 @@ const wdClaimIds = (e, p) => ((e.claims && e.claims[p]) || []).map(c => c.mainsn
 const wdYear = e => { const c = ((e.claims && e.claims.P577) || [])[0]; const t = c && c.mainsnak.datavalue && c.mainsnak.datavalue.value.time; return t ? t.slice(1, 5).replace(/^0+/, "") : ""; };
 
 async function wikidataBooks(q) {
-  const s = await getJSON(`${WD}?action=wbsearchentities&search=${encodeURIComponent(q)}&language=hr&uselang=hr&type=item&limit=10&format=json&origin=*`, 7000);
-  const hits = (s.search || []).filter(h => BOOKISH.test(h.description || "") || !h.description);
+  // Two searches: by label (fast, but films often crowd out the book), and a full-text
+  // search limited to items that have an author (P50), which finds the novel itself.
+  const [lab, ful] = await Promise.allSettled([
+    getJSON(`${WD}?action=wbsearchentities&search=${encodeURIComponent(q)}&language=hr&uselang=hr&type=item&limit=15&format=json&origin=*`, 7000),
+    getJSON(`${WD}?action=query&list=search&srsearch=${encodeURIComponent(q + " haswbstatement:P50")}&srlimit=8&format=json&origin=*`, 7000),
+  ]);
+  const byAuthor = ful.status === "fulfilled" ? ((ful.value.query && ful.value.query.search) || []).map(h => ({ id: h.title, description: "" })) : [];
+  const byLabel = lab.status === "fulfilled" ? (lab.value.search || []).filter(h => BOOKISH.test(h.description || "") || !h.description) : [];
+  const hits = [];
+  for (const h of [...byAuthor, ...byLabel]) if (/^Q\d+$/.test(h.id) && !hits.some(x => x.id === h.id)) hits.push(h);
   if (!hits.length) return [];
-  const ents = await wdEntities(hits.map(h => h.id), "labels|descriptions|claims|sitelinks");
-  const books = hits.map(h => ents[h.id]).filter(e => e && (wdClaimIds(e, "P50").length || BOOKISH.test(((e.descriptions || {}).hr || (e.descriptions || {}).en || {}).value || "")));
+  const ents = await wdEntities(hits.slice(0, 20).map(h => h.id), "labels|descriptions|claims|sitelinks");
+  const isFilm = e => /\b(film|serijal filmova|tv serij|television|video ?game|videoigr)/i.test((((e.descriptions || {}).hr || (e.descriptions || {}).en) || {}).value || "");
+  const books = hits.map(h => ents[h.id]).filter(e => e && !isFilm(e) && (wdClaimIds(e, "P50").length || BOOKISH.test(((e.descriptions || {}).hr || (e.descriptions || {}).en || {}).value || "")));
   const authorIds = [...new Set(books.flatMap(e => wdClaimIds(e, "P50").slice(0, 2)))];
   const authors = await wdEntities(authorIds.slice(0, 40), "labels").catch(() => ({}));
   const nq = norm(q);
@@ -119,7 +128,7 @@ async function wikidataBooks(q) {
     const hr = wdLabel(e);
     const en = (e.labels && e.labels.en && e.labels.en.value) || "";
     const title = norm(hr).includes(nq) || !en ? hr : (norm(en).includes(nq) ? en : hr);
-    const creator = wdClaimIds(e, "P50").slice(0, 2).map(id => wdLabel(authors[id], ["hr", "en", "bs", "sr"])).filter(Boolean).join(", ");
+    const creator = wdClaimIds(e, "P50").slice(0, 2).map(id => wdLabel(authors[id], ["hr", "en", "bs"])).filter(Boolean).join(", ");
     let description = "";
     const hrwiki = e.sitelinks && e.sitelinks.hrwiki && e.sitelinks.hrwiki.title;
     if (hrwiki) {
