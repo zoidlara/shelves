@@ -1,6 +1,6 @@
 // "Calculate my shelf": what the books you've read cost, and how long you've spent
 // watching and listening. Prices and running times come from free sources with no key
-// (Apple Books, iTunes, TVmaze). When nothing is found we make a sensible estimate and say so.
+// (Apple Books, iTunes, TVmaze, Wikidata). When nothing is found we make a sensible estimate and say so.
 
 const norm = s => (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -54,6 +54,63 @@ export async function bookPrice(it) {
   return { value: pages ? Math.min(28, Math.max(9, Math.round(7 + pages * 0.02))) : 15, how: "estimate" };
 }
 
+// A film's running time from Wikidata, for when iTunes has nothing. Films sharing a title are
+// told apart by year and director; a film whose title doesn't match is never used.
+const WD_FILMS = ["Q11424", "Q202866", "Q506240", "Q24862", "Q93204", "Q29168811", "Q20650540"]; // film, animated, TV, short, documentary, animated feature, anime
+const WD_UNIT = { Q7727: 1, Q11574: 1 / 60, Q25235: 60 };
+// Wikidata answers 429 when asked too fast: wait a little and ask again.
+async function wdJSON(url, ms = 9000) {
+  for (let go = 0; ; go++) {
+    try { return await getJSON(url, ms); }
+    catch (e) { if (e.message !== "429" || go >= 2) throw e; await new Promise(r => setTimeout(r, 4000 * (go + 1))); }
+  }
+}
+async function wikidataMinutes(it) {
+  const title = (it.title || "").replace(/["\\]/g, " ").trim(); if (!norm(title)) return null;
+  const year = parseInt(it.year, 10) || 0;
+  const find = async words => {
+    const q = `${words} haswbstatement:${WD_FILMS.map(c => "P31=" + c).join("|")}`;
+    const s = await wdJSON(`https://www.wikidata.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=20&format=json&origin=*`);
+    return ((s.query && s.query.search) || []).map(h => h.title).filter(id => /^Q\d+$/.test(id));
+  };
+  // Descriptions read "2010 film by …", so the year finds the right one among many namesakes.
+  let ids = year ? await find(`${title} ${year}`) : [];
+  if (!ids.length) ids = await find(title);
+  if (!ids.length) return null;
+  const sparql = `SELECT ?f ?amount ?unit ?date ?name ?dir WHERE {
+    VALUES ?f { ${ids.map(id => "wd:" + id).join(" ")} }
+    ?f p:P2047/psv:P2047 [ wikibase:quantityAmount ?amount; wikibase:quantityUnit ?unit ].
+    OPTIONAL { ?f wdt:P577 ?date }
+    OPTIONAL { ?f wdt:P57/rdfs:label ?dir. FILTER(LANG(?dir) IN ("en", "mul")) }
+    { ?f rdfs:label ?name } UNION { ?f skos:altLabel ?name } UNION { ?f wdt:P1476 ?name }
+    FILTER(LANG(?name) IN ("en", "hr", "mul") || EXISTS { ?f wdt:P1476 ?name })
+  }`;
+  const d = await wdJSON(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`, 15000);
+  const films = new Map();
+  for (const r of d.results.bindings) {
+    const rate = WD_UNIT[r.unit.value.split("/").pop()]; if (!rate) continue;
+    const f = films.get(r.f.value) || { mins: new Set(), years: new Set(), names: new Set(), dirs: new Set() };
+    f.mins.add(Math.round(parseFloat(r.amount.value) * rate)); f.names.add(norm(r.name.value));
+    if (r.date) f.years.add(+r.date.value.slice(0, 4));
+    if (r.dir) f.dirs.add(norm(r.dir.value));
+    films.set(r.f.value, f);
+  }
+  const t = norm(title), by = norm((it.creator || "").split(",")[0]).split(" ").pop();
+  let top = null, score = 0;
+  for (const id of ids) { // in search order, so the best-known film wins a tie
+    const f = films.get("http://www.wikidata.org/entity/" + id);
+    if (!f || !f.names.has(t)) continue;
+    let p = 1;
+    if (year) { // a namesake from another year is worse than an honest estimate
+      if (f.years.has(year)) p += 3; else if ([...f.years].some(y => Math.abs(y - year) <= 1)) p += 2; else continue;
+    }
+    if (by && [...f.dirs].some(n => n.split(" ").includes(by))) p += 3;
+    if (p > score) { score = p; top = f; }
+  }
+  const mins = top ? [...top.mins].filter(m => m > 0) : [];
+  return mins.length ? Math.min(...mins) : null; // several cuts listed: the shortest is usually the cinema one
+}
+
 // Minutes spent on one film, show or song. { minutes, how, note }
 export async function itemMinutes(it) {
   const x = it.extra || {};
@@ -64,6 +121,10 @@ export async function itemMinutes(it) {
       const d = await jsonp(`https://itunes.apple.com/search?term=${encodeURIComponent(it.title)}&media=movie&entity=movie&limit=8`);
       const m = best(d.results, it, "trackName", "artistName");
       if (m && m.trackTimeMillis) return { minutes: Math.round(m.trackTimeMillis / 60000), how: "found" };
+    } catch { /* try Wikidata */ }
+    try {
+      const minutes = await wikidataMinutes(it);
+      if (minutes) return { minutes, how: "found" };
     } catch { /* estimate */ }
     return { minutes: 105, how: "estimate" };
   }
