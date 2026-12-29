@@ -175,7 +175,7 @@ export async function bookPrice(it) {
   return { value: pages ? Math.min(28, Math.max(9, Math.round(7 + pages * 0.02))) : 15, how: "estimate" };
 }
 
-// A film's running time from Wikidata. Films sharing a title are
+// A film's running time or genres from Wikidata. Films sharing a title are
 // told apart by year and director; a film whose title doesn't match is never used.
 const WD_FILMS = ["Q11424", "Q202866", "Q506240", "Q24862", "Q93204", "Q29168811", "Q20650540"]; // film, animated, TV, short, documentary, animated feature, anime
 const WD_UNIT = { Q7727: 1, Q11574: 1 / 60, Q25235: 60 };
@@ -186,7 +186,7 @@ async function wdJSON(url, ms = 9000) {
     catch (e) { if (e.message !== "429" || go >= 2) throw e; await new Promise(r => setTimeout(r, 4000 * (go + 1))); }
   }
 }
-async function wikidataMinutes(it) {
+async function wikidataFilm(it, want) {
   const title = (it.title || "").replace(/["\\]/g, " ").trim(); if (!norm(title)) return null;
   const year = parseInt(it.year, 10) || 0;
   const find = async words => {
@@ -198,9 +198,13 @@ async function wikidataMinutes(it) {
   let ids = year ? await find(`${title} ${year}`) : [];
   if (!ids.length) ids = await find(title);
   if (!ids.length) return null;
-  const sparql = `SELECT ?f ?amount ?unit ?date ?name ?dir WHERE {
+  // Genres (P136), and animated films by what they are (P31).
+  const wanted = want === "genres"
+    ? `{ ?f wdt:P136/rdfs:label ?genre } UNION { ?f wdt:P31/rdfs:label ?genre. FILTER(CONTAINS(?genre, "anim")) } FILTER(LANG(?genre) IN ("en", "mul"))`
+    : `?f p:P2047/psv:P2047 [ wikibase:quantityAmount ?amount; wikibase:quantityUnit ?unit ].`;
+  const sparql = `SELECT ?f ?amount ?unit ?genre ?date ?name ?dir WHERE {
     VALUES ?f { ${ids.map(id => "wd:" + id).join(" ")} }
-    ?f p:P2047/psv:P2047 [ wikibase:quantityAmount ?amount; wikibase:quantityUnit ?unit ].
+    ${wanted}
     OPTIONAL { ?f wdt:P577 ?date }
     OPTIONAL { ?f wdt:P57/rdfs:label ?dir. FILTER(LANG(?dir) IN ("en", "mul")) }
     { ?f rdfs:label ?name } UNION { ?f skos:altLabel ?name } UNION { ?f wdt:P1476 ?name }
@@ -209,9 +213,11 @@ async function wikidataMinutes(it) {
   const d = await wdJSON(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`, 15000);
   const films = new Map();
   for (const r of d.results.bindings) {
-    const rate = WD_UNIT[r.unit.value.split("/").pop()]; if (!rate) continue;
-    const f = films.get(r.f.value) || { mins: new Set(), years: new Set(), names: new Set(), dirs: new Set() };
-    f.mins.add(Math.round(parseFloat(r.amount.value) * rate)); f.names.add(norm(r.name.value));
+    const rate = r.unit && WD_UNIT[r.unit.value.split("/").pop()]; if (!rate && !r.genre) continue;
+    const f = films.get(r.f.value) || { mins: new Set(), genres: new Set(), years: new Set(), names: new Set(), dirs: new Set() };
+    if (rate) f.mins.add(Math.round(parseFloat(r.amount.value) * rate));
+    if (r.genre) f.genres.add(r.genre.value);
+    f.names.add(norm(r.name.value));
     if (r.date) f.years.add(+r.date.value.slice(0, 4));
     if (r.dir) f.dirs.add(norm(r.dir.value));
     films.set(r.f.value, f);
@@ -228,8 +234,18 @@ async function wikidataMinutes(it) {
     if (by && [...f.dirs].some(n => n.split(" ").includes(by))) p += 3;
     if (p > score) { score = p; top = f; }
   }
+  return top;
+}
+async function wikidataMinutes(it) {
+  const top = await wikidataFilm(it, "minutes");
   const mins = top ? [...top.mins].filter(m => m > 0) : [];
   return mins.length ? Math.min(...mins) : null; // several cuts listed: the shortest is usually the cinema one
+}
+
+// "science fiction film" → "Science Fiction". Throws when Wikidata couldn't be asked.
+export async function filmGenres(it) {
+  const top = await wikidataFilm(it, "genres"); if (!top) return [];
+  return [...new Set([...top.genres].map(g => g.replace(/\b(feature |television )?films?\b/gi, "").replace(/\s+/g, " ").trim().replace(/(^|[\s-])\w/g, c => c.toUpperCase())))].filter(Boolean).sort();
 }
 
 // Minutes spent on one film, show or song. { minutes, how, note }

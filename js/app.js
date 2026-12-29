@@ -173,14 +173,28 @@ async function enrichPending() {
     if (m && state.route.page === "shelf" && state.route.kind === it.kind) softRerender();
   }
 }
+// Genres for your own items that have none, a few at a time and at most three tries each. Only a
+// match on title (and year or author) counts: a wrong genre is worse than none.
+async function findGenres(it) {
+  const rules = GENRE_RULES[it.kind];
+  if (it.kind === "film") { // the film catalogues give no genres, Wikidata does; ours in section order
+    const at = g => rules.findIndex(([, re]) => re.test(g.toLowerCase()));
+    return (await stats.filmGenres(it)).filter(g => at(g) >= 0).sort((a, b) => at(a) - at(b)).slice(0, 5);
+  }
+  const mine = dupTitles(it), yr = x => parseInt(x.year, 10), last = dupKey((it.creator || "").split(",")[0]).split(" ").pop();
+  const m = (await lookup.search(it.kind, `${it.title} ${it.kind === "show" ? "" : it.creator || ""}`.trim())).find(x => (x.genres || []).length
+    && dupTitles(x).some(k => mine.some(n => sameTitle(k, n, it.kind !== "show")))
+    && (it.kind === "show" ? !(yr(x) && yr(it)) || Math.abs(yr(x) - yr(it)) <= 1 : !last || dupKey(x.creator).includes(last)));
+  return m ? m.genres.slice(0, 5) : [];
+}
 async function fillMissingGenres() {
   if (!state.me) return;
-  const bare = state.items.filter(i => i.owner === state.me.id && GENRE_RULES[i.kind] && !(i.genres || []).length && !pickedShelf(i) && !(i.extra && i.extra.genreTried) && !(i.kind === "book" && FIC_SOURCES.includes(i.source))).slice(0, 25);
+  const bare = state.items.filter(i => i.owner === state.me.id && GENRE_RULES[i.kind] && !(i.genres || []).length && !pickedShelf(i) && !(i.extra && i.extra.genreTries >= 3) && !(i.kind === "book" && FIC_SOURCES.includes(i.source))).slice(0, 25);
   for (const it of bare) {
-    const m = await lookup.bestMatch(it);
-    const extra = { ...(it.extra || {}), genreTried: true };
-    const patch = { extra }; if (m && m.genres && m.genres.length) patch.genres = m.genres.slice(0, 5);
-    try { await db.updateItem(it.id, patch); Object.assign(it, patch); } catch (e) { console.warn(e); break; }
+    let genres; try { genres = await findGenres(it); } catch (e) { console.warn(e); continue; } // offline or busy: not a try
+    const now = state.items.find(i => i.id === it.id); if (!now || (now.genres || []).length) continue; // edited or removed meanwhile
+    const patch = genres.length ? { genres } : { extra: { ...(now.extra || {}), genreTries: ((now.extra || {}).genreTries || 0) + 1 } };
+    try { await db.updateItem(it.id, patch); Object.assign(now, patch); } catch (e) { console.warn(e); break; }
     if (patch.genres && state.route.page === "shelf" && state.route.kind === it.kind) softRerender();
   }
 }
@@ -437,7 +451,7 @@ function sortItems(list) {
 
 /* Broad genre shelves: every item is filed under one big genre, like a library section. */
 const GENRE_RULES = {
-  // Checked in order; the first rule any of an item's genres matches decides its section.
+  // Each genre goes to the first rule it matches; autoGenre() then picks among an item's genres.
   // (Lookups often turn "Science Fiction" into "Science" and "Fiction & Literature" into "Literature".)
   book: [
     ["Comics", /comic|graphic novel|manga/], ["Design", /\bdesign|illustration|typograph|lettering|calligraph|\bdrawing/], ["Poetry", /poet/],
@@ -453,7 +467,7 @@ const GENRE_RULES = {
   ],
   film: [
     ["Animation", /anima|anime|cartoon/], ["Documentary", /documentar/], ["Horror", /horror/], ["Sci-Fi", /sci|fantas|supernatural/],
-    ["Comedy", /comed|humou?r/], ["Romance", /romanc|love/], ["Crime", /crime|thriller|myster|suspense|detective/],
+    ["Comedy", /comed|humou?r/], ["Romance", /romanc|love/], ["Crime", /crime|thriller|myster|suspense|detective|noir|gangster/],
     ["Action", /action|adventure|war|western/], ["Musical", /music/], ["Family", /family|kids|child/], ["Drama", /drama|medical|history|sport/],
   ],
   song: [
@@ -463,7 +477,9 @@ const GENRE_RULES = {
   ],
 };
 GENRE_RULES.show = GENRE_RULES.film;
-const BROAD = new Set(["Drama", "Literary", "Adventure", "Action", "Family", "Historical", "Classics", "Young Adult"]);
+const BROAD = new Set(["Drama", "Literary", "Adventure", "Action", "Family", "Historical", "Classics", "Young Adult", "Non-fiction"]);
+// What a thing is made as says more than its mood: an anime comedy belongs with the animation.
+const FORMS = new Set(["Animation", "Documentary", "Comics", "Design", "Poetry"]);
 const FIC_SOURCES = ["ao3", "wattpad", "tumblr", "other"];
 // The section someone picked by hand (extra.shelf) always wins over the automatic guess.
 const pickedShelf = it => { const p = it.extra && it.extra.shelf; return p && (p === "Fics" || (GENRE_RULES[it.kind] || []).some(r => r[0] === p)) ? p : ""; };
@@ -476,7 +492,7 @@ function autoGenre(it) {
   const rules = GENRE_RULES[it.kind] || [];
   const hits = gs.map(g => { const r = rules.find(([, re]) => re.test(g)); return r && r[0]; }).filter(Boolean);
   if (!hits.length) return "Other";
-  return hits.find(h => !BROAD.has(h)) || hits[0];
+  return hits.find(h => FORMS.has(h)) || hits.find(h => !BROAD.has(h)) || hits[0];
 }
 function broadGenre(it) { return pickedShelf(it) || autoGenre(it); }
 const shelfChoices = kind => [...(GENRE_RULES[kind] || []).map(r => r[0]), ...(kind === "book" ? ["Fics"] : [])];
