@@ -1,5 +1,6 @@
 // Finding books, films and shows online. All sources are free and need no account.
 import { TMDB_API_KEY } from "./config.js";
+import { searchHrShops } from "./hrshops.js";
 
 const strip = (html = "") => {
   const d = document.createElement("div"); d.innerHTML = html; return (d.textContent || "").replace(/\s+/g, " ").trim();
@@ -162,18 +163,23 @@ export async function searchBooks(q) {
   // Several free sources at once; whichever answers fills in the others' gaps.
   const hr = croatian(q);
   const jobs = [appleBooks(q), googleBooks(q), openLibrary(q, hr ? "hr" : "")];
-  if (hr) jobs.push(wikidataBooks(q), googleBooks(q, "hr"));
-  const [a, g, o, w, gh] = await Promise.allSettled(jobs);
+  if (hr) jobs.push(wikidataBooks(q), googleBooks(q, "hr"), searchHrShops(q, norm));
+  const [a, g, o, w, gh, sh] = await Promise.allSettled(jobs);
   const ok = r => (r && r.status === "fulfilled" ? r.value : []);
   let ab = ok(a), gb = ok(g), ol = ok(o);
   // Croatian editions first: Google's Croatian-only results, then Wikidata's.
   let wd = ok(w);
   if (hr && wd.length) wd = await Promise.all(wd.map(b => fillFromOriginal(b).catch(() => b)));
   gb = [...ok(gh), ...gb];
+  // Croatian bookshops know translated books by their Croatian title; Stilus even gives the original title.
+  let shops = ok(sh);
+  if (shops.length) shops = await Promise.all(shops.map(b => (b.extra.original ? fillFromOriginal(b).catch(() => b) : b)));
   const same = (x, b) => norm(x.title) === norm(b.title) || norm(b.title).startsWith(norm(x.title)) || norm(x.title).startsWith(norm(b.title));
   const out = [];
-  for (const b of hr ? [...gb, ...wd, ...ab] : [...ab, ...gb]) {
-    const twin = out.find(x => same(x, b) && norm(x.creator).split(" ")[0] === norm(b.creator).split(" ")[0]);
+  for (const b of hr ? [...shops, ...gb, ...wd, ...ab] : [...ab, ...gb]) {
+    const names = c => norm(c).split(" ").filter(w => w.length > 2);
+    const sameAuthor = (x, y) => !x.creator || !y.creator || names(x.creator).some(w => names(y.creator).includes(w));
+    const twin = out.find(x => same(x, b) && sameAuthor(x, b));
     if (twin) { // already have it from another source: only fill what is missing
       if (!twin.description) twin.description = b.description;
       if (!twin.cover) twin.cover = b.cover;
