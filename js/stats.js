@@ -54,7 +54,7 @@ export async function bookPrice(it) {
   return { value: pages ? Math.min(28, Math.max(9, Math.round(7 + pages * 0.02))) : 15, how: "estimate" };
 }
 
-// A film's running time from Wikidata, for when iTunes has nothing. Films sharing a title are
+// A film's running time from Wikidata. Films sharing a title are
 // told apart by year and director; a film whose title doesn't match is never used.
 const WD_FILMS = ["Q11424", "Q202866", "Q506240", "Q24862", "Q93204", "Q29168811", "Q20650540"]; // film, animated, TV, short, documentary, animated feature, anime
 const WD_UNIT = { Q7727: 1, Q11574: 1 / 60, Q25235: 60 };
@@ -117,11 +117,7 @@ export async function itemMinutes(it) {
   if (typeof x.totalMinutes === "number") return { minutes: x.totalMinutes, how: "saved", note: x.timeNote || "" };
   if (it.kind === "film") {
     if (x.minutes) return { minutes: x.minutes, how: "found" };
-    try {
-      const d = await jsonp(`https://itunes.apple.com/search?term=${encodeURIComponent(it.title)}&media=movie&entity=movie&limit=8`);
-      const m = best(d.results, it, "trackName", "artistName");
-      if (m && m.trackTimeMillis) return { minutes: Math.round(m.trackTimeMillis / 60000), how: "found" };
-    } catch { /* try Wikidata */ }
+    // Not iTunes: its film search comes back empty, and asking uses up the limit book prices need.
     try {
       const minutes = await wikidataMinutes(it);
       if (minutes) return { minutes, how: "found" };
