@@ -7,7 +7,7 @@ import { ICON, FLOURISH, SCONCE, windowSVG, vineSVG, SHARED_DEFS, fillBay } from
 import { THEMES, NEW_ROOMS, applyTheme, savedTheme, theme, currentThemeId } from "./themes.js";
 import * as stats from "./stats.js";
 import { t, tg, plural, setLang, isHr } from "./i18n.js";
-import { FREE_OWNER, freeItems, MORE_FREE_KINDLE } from "./free.js";
+import { FREE_OWNER, freeItems, newestFree, MORE_FREE_KINDLE } from "./free.js";
 
 /* ═══════════════ constants ═══════════════ */
 const KINDS_EN = {
@@ -283,6 +283,7 @@ function freeCase() {
 }
 
 function renderFree() {
+  const fresh = newestFree(freeItems(isHr()));
   view.innerHTML = `<section class="library">
     <div class="lib-sign"><div class="sign-board">
       <div class="sign-kicker">${t("Recommended")}</div>
@@ -290,9 +291,13 @@ function renderFree() {
       ${FLOURISH}
       <div class="sign-sub">${t("Good books that cost nothing, all of them legal. Pick one and start reading.")}</div>
     </div></div>
+    <p class="finds-head">${t("New on the shelf")}</p>
+    <div class="finds" id="freeNew">${fresh.map(it => `<button class="find-card" data-id="${it.id}">${coverHTML(it)}<div><b>${esc(it.title)}</b><span>${esc(it.creator)}</span></div></button>`).join("")}</div>
+    <div class="chips" id="genreChips"></div>
     <div class="bookcase" id="bookcase"></div>
     <p class="banner-note">${t("Store offers can end any day, so check that the price says 0.00 before you click Buy.")} <a href="${MORE_FREE_KINDLE}" target="_blank" rel="noopener">${t("See today’s free Kindle fantasy ↗")}</a></p>
   </section>`;
+  $$("#freeNew .find-card").forEach(b => b.addEventListener("click", () => openFree(fresh.find(i => i.id === b.dataset.id))));
   renderShelves(true);
 }
 
@@ -397,7 +402,7 @@ const GENRE_RULES = {
   // Checked in order; the first rule any of an item's genres matches decides its section.
   // (Lookups often turn "Science Fiction" into "Science" and "Fiction & Literature" into "Literature".)
   book: [
-    ["Comics", /comic|graphic novel|manga/], ["Poetry", /poet/],
+    ["Comics", /comic|graphic novel|manga/], ["Design", /\bdesign|illustration|typograph|lettering|calligraph|\bdrawing/], ["Poetry", /poet/],
     ["Fantasy", /fantas|magic|dragon|fairy|myth|witch|wizard|fae\b/],
     ["Sci-Fi", /science fiction|sci-?fi|^science-?$|dystop|space opera|cyberpunk/],
     ["Horror", /horror|ghost|vampire|zombie/], ["Mystery", /myster|thriller|crime|detective|suspense|murder/],
